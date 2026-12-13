@@ -239,3 +239,11 @@
 /* 넓은 화면: 시작 카드를 기계 왼쪽에 두어 인형이 보이게 한다 */
 .ui { word-break: keep-all; overflow-wrap: anywhere; }
 @media (min-width: 1000px) and (min-height: 521px) { .ui .start { align-items: center; justify-content: flex-start; padding: 0 0 0 max(24px, calc(50vw - 37vh - 400px)); } .ui .start-panel { width: 310px; box-sizing: border-box; } }
+/* 코인 없음: 안내 줄과 겹치지 않고, 넓은 화면에서는 인형을 가리지 않게 왼쪽에 둔다 */
+.ui[data-nocoin="true"] .keyhint { display: none !important; }
+.ui .nocoin.nudge { animation: nc-nudge 260ms var(--ease); }
+@keyframes nc-nudge { 25% { margin-left: -10px; } 75% { margin-left: 10px; } }
+@media (min-width: 1000px) and (min-height: 521px) { .ui .nocoin { left: max(24px, calc(50vw - 37vh - 400px)); bottom: 40%; transform: none; } }
+/* 좁은 세로 화면: 남은 시간을 위쪽 단추 사이에 넣어 간판을 가리지 않는다 */
+@media (max-width: 560px) and (orientation: portrait) { .ui[data-aim="true"] .time-pill { margin-top: -60px; padding-inline: 12px; } .ui .time-pill .time-label { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ui .nocoin.nudge { animation: none; } }

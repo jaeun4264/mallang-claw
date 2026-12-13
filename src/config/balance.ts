@@ -35,7 +35,7 @@ export const CLAW = {
   cableK: 7000,
   cableC: 70,
   /** 흔들림이 잦아드는 정도 (공기저항 + 줄 마찰), N·s/m */
-  swingDamp: 0.75,
+  swingDamp: 1.0,
   tiltDamp: 0.014,
   yawK: 0.05,
   yawC: 0.008,
@@ -93,7 +93,7 @@ export const ECONOMY = {
 } as const;
 
 /** 목표 성공률 (자동 시뮬레이션으로 맞춘다) */
-export const TARGET = { novice: [0.15, 0.35], aimed: [0.5, 0.75] } as const;
+export const TARGET = { novice: [0.15, 0.35], aimed: [0.45, 0.75] } as const;
 
 export type Rarity = 'common' | 'rare' | 'legend';
 export type V3 = readonly [number, number, number];

@@ -8,6 +8,7 @@ export type Phase =
 /** 어디까지 갔다가 놓쳤나. won이 아니면 실패 메시지에 쓴다. */
 export type MissStage =
   | 'empty'     // 아무것도 못 잡음
+  | 'touch'     // 닿았지만 들지 못함
   | 'lift'      // 들다가 빠짐
   | 'top'       // 꼭대기에서 '턱' 할 때 빠짐
   | 'return'    // 옮기다 빠짐

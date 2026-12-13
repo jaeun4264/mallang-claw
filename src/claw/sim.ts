@@ -282,6 +282,7 @@ export class ClawSim {
     this.lifted = false;
     this.held = null;
     this.heldPart = -1;
+    this.falling = null;
     this.timeLeft = TIMING.aim;
     this.setPhase('aim');
     return true;
@@ -290,6 +291,8 @@ export class ClawSim {
     if (this.phase === 'aim') this.setPhase('lower');
     else if (this.phase === 'lower' && this.phaseTime > 0.15) this.early = true;
   }
+  /** 실제로 들고 있는 인형. 닿기만 했으면 null */
+  carrying() { return this.lifted ? this.held : null; }
   /** 집게 힘 0~1 (화면 게이지) */
   gripLevel() { return this.fingerTarget === CLAW.openAngle ? 0 : this.torque / GRIP.close; }
   drain(): GameEvent[] { const e = this.events; this.events = []; return e; }
@@ -502,7 +505,7 @@ export class ClawSim {
   private judgeGrab() {
     const b = this.strongest(this.contacts());
     this.emit({ type: 'grab', doll: b ? b.doll.spec.id : null, parts: b ? b.parts.map((i) => b.doll.spec.parts[i].label) : [] });
-    if (b) { this.held = b.doll; this.heldPart = b.part; this.heldY0 = b.doll.bodies[0].translation().y; }
+    if (b) { this.missStage = 'touch'; this.lastHeldPart = b.doll.spec.parts[b.part].label; this.held = b.doll; this.heldPart = b.part; this.heldY0 = b.doll.bodies[0].translation().y; }
     this.lostFor = 0;
     this.gripRel = null;
   }

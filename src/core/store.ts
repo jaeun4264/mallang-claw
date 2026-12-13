@@ -36,7 +36,7 @@ export class Store {
     write(KEY, this.data);
     for (const c of this.subs) c(this.data);
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => void this.push(), 800);
+    this.timer = setTimeout(() => void this.push(), 800) as unknown as number;
   }
   saveSettings(p: Partial<Settings>) { Object.assign(this.settings, p); write(SET, this.settings); }
 
@@ -56,7 +56,8 @@ export class Store {
     if (this.data.coins < ECONOMY.costPerPlay) return false;
     this.data.coins -= ECONOMY.costPerPlay;
     this.data.plays++;
-    this.refill(); this.changed();
+    // 먼저 저장한다. refill()은 저장된 값을 다시 읽으므로 순서가 바뀌면 차감이 사라진다
+    this.changed(); this.refill();
     return true;
   }
   /** 배출구로 떨어진 순간 바로 기록한다. 결과 화면 전에 창을 닫아도 남는다 */
@@ -91,7 +92,7 @@ export class Store {
   }
   private online = false;
   private async connect(fresh: boolean) {
-    if (import.meta.env.DEV || !location.protocol.startsWith('http')) return;
+    if (import.meta.env?.DEV || !location.protocol.startsWith('http')) return;
     try {
       const a = read(AUTH) as { id?: unknown; token?: unknown } | null;
       if (typeof a?.id === 'string' && typeof a.token === 'string') this.auth = { id: a.id, token: a.token };
@@ -99,19 +100,20 @@ export class Store {
       this.online = true;
       if (fresh && a) { const r = (await this.call('GET', '/api/save')) as { save: unknown }, s = parseSave(r.save); if (s && this.data.plays === 0) { this.data = s; this.changed(); } }
       else void this.push();
-    } catch { this.online = false; }
+    } catch { this.online = false; this.retryAt = Date.now() + 600000; }
   }
   private retryAt = 0;
   private async push() {
     if (!this.online) {
-      // 서버가 나중에 켜졌을 수 있다. 1분에 한 번만 다시 잇는다
-      if (Date.now() > this.retryAt) { this.retryAt = Date.now() + 60000; await this.connect(false); }
+      // 서버가 나중에 켜졌을 수 있다. 10분에 한 번만 다시 잇는다
+      if (Date.now() > this.retryAt) { this.retryAt = Date.now() + 600000; await this.connect(false); }
       return;
     }
     try { await this.call('PUT', '/api/save', { save: this.data }); } catch (e) {
       this.online = false;
+      this.retryAt = Date.now() + 600000;
       // 서버 DB가 초기화되어 토큰이 거절되면 새로 받는다
-      if ((e as Error).message === '401') { this.auth = null; try { localStorage.removeItem(AUTH); } catch { /* 막힘 */ } }
+      if ((e as Error).message === '401') { this.auth = null; this.retryAt = 0; try { localStorage.removeItem(AUTH); } catch { /* 막힘 */ } }
     }
   }
 }

@@ -41,7 +41,7 @@ async function boot() {
     onSave: (cb) => store.on(cb),
     settings: () => ({ ...store.settings }),
     setSettings(p) { store.saveSettings(p); applySettings(); },
-    live: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, grip: sim.gripLevel(), held: sim.held && sim.phase !== 'lower' ? sim.held.spec.name : null }),
+    live: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, grip: sim.gripLevel(), held: sim.carrying()?.spec.name ?? null }),
     thumbnail(id) { let t = thumbs.get(id); if (!t) thumbs.set(id, (t = stage.thumbnail(id))); return t; },
   };
   function rebuild(seed: number) { sim.dispose(); sim = new ClawSim(seed); sim.fill(); stage.attach(sim); }
@@ -94,7 +94,7 @@ async function boot() {
   if (debug) {
     (window as unknown as { __game: unknown }).__game = {
       ready: true, api,
-      state: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, carriage: { ...sim.carriage }, cable: sim.cable, head: sim.head.translation(), held: sim.held?.spec.id ?? null, heldPart: sim.held && sim.heldPart >= 0 ? sim.held.spec.parts[sim.heldPart].label : null, save: store.data }),
+      state: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, carriage: { ...sim.carriage }, cable: sim.cable, head: sim.head.translation(), held: sim.carrying()?.spec.id ?? null, heldPart: sim.carrying() ? sim.carrying()!.spec.parts[sim.heldPart].label : null, save: store.data }),
       /** 실제 시간 흐름을 멈추고 정확히 넘긴다. step(0)도 멈춘다. play()로 되돌린다 */
       step: (sec: number) => { manual = true; for (let i = 0; i < Math.round(sec * 60); i++) tick(); },
       play: () => { manual = false; acc = 0; },

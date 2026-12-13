@@ -56,6 +56,7 @@ function missText(stage: MissStage | null, part: string | null): string {
     case 'top': return p ? `꼭대기에서 힘이 풀리자 ${p}에서 빠졌어요` : '꼭대기에서 집게 힘이 풀리며 빠졌어요';
     case 'return': return p ? `${p}만 잡혀서 흔들리다 옮기는 중에 빠졌어요` : '옮기는 중에 흔들리다 빠졌어요';
     case 'chute': return '배출구 턱에 걸렸다가 튕겨 나갔어요';
+    case 'touch': return part ? `${part}에 닿았지만 발이 걸리지 않았어요. 몸통 가운데를 감싸 보세요` : '닿았지만 발이 걸리지 않았어요. 몸통 가운데를 감싸 보세요';
     default: return '집게가 허공만 잡았어요. 인형 바로 위에서 내려 보세요';
   }
 }
@@ -99,7 +100,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
 
   // 가운데 위: 남은 시간 / 결과
   const timeNum = h('b', {}, '0');
-  const timePill = h('div', { class: 'chip time-pill' }, '남은 시간 ', timeNum, '초');
+  const timePill = h('div', { class: 'chip time-pill' }, h('span', { class: 'time-label' }, '남은 시간'), timeNum, '초');
   const resultArt = h('img', { class: 'res-art', alt: '' });
   const resultTitle = h('div', { class: 'res-title' });
   const resultLine = h('div', { class: 'res-line' });
@@ -229,7 +230,11 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     const p = api.live().phase;
     if (p === 'idle') {
       if (api.startRound()) { sound('coin'); if (api.settings().haptics) navigator.vibrate?.(10); }
-      else sync();
+      else {
+        sync();
+        noCoin.classList.remove('nudge'); void noCoin.offsetWidth; noCoin.classList.add('nudge');
+        sound('tap');
+      }
     } else if (p === 'aim' || p === 'lower') {
       api.drop();
       if (api.settings().haptics) navigator.vibrate?.(14);
@@ -322,7 +327,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     }
     if (e.repeat || !onBody) return;
     if (e.code === 'KeyC') cycleView();
-    else if (e.code === 'KeyB' && canMenu()) openDex();
+    else if (e.code === 'KeyB' && canMenu()) { openedByKey = true; openDex(); }
   });
   addEventListener('keyup', (e) => {
     if (keys.delete(e.code)) pushInput();
@@ -335,7 +340,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
   addEventListener('pointerdown', () => { keyboardUsed = false; }, true);
 
   // ── 대화상자 공통 ──
-  let opener: HTMLElement | null = null;
+  let opener: HTMLElement | null = null, openedByKey = false;
   function openDlg(d: HTMLDialogElement, from: HTMLElement) {
     stopAllInput();
     opener = from;
@@ -345,8 +350,10 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
   for (const d of [dexDlg, setDlg]) {
     d.addEventListener('close', () => {
       sound('close');
-      if (keyboardUsed && opener) opener.focus({ preventScroll: true });
-      else (document.activeElement as HTMLElement | null)?.blur?.();
+      // B 키로 열었다면 포커스를 본문에 돌려 스페이스가 다시 게임 조작이 되게 한다. 버튼으로 열었다면 그 버튼으로
+      if (keyboardUsed && opener && !openedByKey) opener.focus({ preventScroll: true });
+      else (document.activeElement as HTMLElement | null)?.blur();
+      openedByKey = false;
       opener = null;
     });
     d.addEventListener('click', (e) => { if (e.target === d) d.close(); }); // 바깥을 누르면 닫힘
