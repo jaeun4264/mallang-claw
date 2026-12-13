@@ -1,6 +1,6 @@
 // 저장: localStorage가 원본이고, 서버가 켜져 있으면 백업한다.
 import { DOLLS, ECONOMY } from '../config/balance.ts';
-import { parseSave } from '../../shared/api.ts';
+import { parseSave, repairSave } from '../../shared/api.ts';
 import type { SaveData, Settings } from './types.ts';
 
 const KEY = 'malang.save', AUTH = 'malang.auth', SET = 'malang.settings';
@@ -16,15 +16,22 @@ export class Store {
   private timer = 0;
 
   constructor() {
-    const s = parseSave(read(KEY));
+    const raw = read(KEY);
+    let s = parseSave(raw);
+    // 깨진 저장은 원본을 따로 남기고 살릴 수 있는 것만 살린다
+    if (!s && raw !== null) { write(KEY + '.bak', raw); s = repairSave(raw); }
     this.data = s ?? { version: 1, coins: ECONOMY.startCoins, refillAt: 0, bonusDay: '', collection: {}, plays: 0, wins: 0, streak: 0, bestStreak: 0 };
     const t = read(SET) as Partial<Settings> | null, n = (v: unknown, d: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
     this.settings = { sound: n(t?.sound, 0.8), music: n(t?.music, 0.35), haptics: t?.haptics !== false, reducedMotion: typeof t?.reducedMotion === 'boolean' ? t.reducedMotion : matchMedia('(prefers-reduced-motion: reduce)').matches };
     this.refill();
     setInterval(() => this.refill(), 1000);
+    // 다른 탭에서 바뀐 내용을 따라간다
+    addEventListener('storage', (e) => { if (e.key === KEY && this.sync()) for (const c of this.subs) c(this.data); });
     void this.connect(s === null);
   }
   on(cb: (s: SaveData) => void) { this.subs.add(cb); return () => { this.subs.delete(cb); }; }
+  /** 바꾸기 직전에 최신 저장을 읽는다. 다른 탭이 저장한 코인과 도감을 덮어쓰지 않기 위해서다 */
+  private sync(): boolean { const s = parseSave(read(KEY)); if (s) this.data = s; return s !== null; }
   private changed() {
     write(KEY, this.data);
     for (const c of this.subs) c(this.data);
@@ -34,6 +41,7 @@ export class Store {
   saveSettings(p: Partial<Settings>) { Object.assign(this.settings, p); write(SET, this.settings); }
 
   private refill() {
+    this.sync();
     const d = this.data, now = Date.now(), step = ECONOMY.refillSeconds * 1000;
     if (d.coins >= ECONOMY.refillBelow) { if (d.refillAt) { d.refillAt = 0; this.changed(); } return; }
     // 시계가 뒤로 가거나 너무 먼 미래면 다시 센다
@@ -44,27 +52,31 @@ export class Store {
     if (hit) this.changed();
   }
   spend(): boolean {
+    this.sync();
     if (this.data.coins < ECONOMY.costPerPlay) return false;
     this.data.coins -= ECONOMY.costPerPlay;
     this.data.plays++;
     this.refill(); this.changed();
     return true;
   }
-  finish(won: string[]) {
+  /** 배출구로 떨어진 순간 바로 기록한다. 결과 화면 전에 창을 닫아도 남는다 */
+  win(id: string) {
+    this.sync();
+    const d = this.data, spec = DOLLS.find((x) => x.id === id)!, n = d.collection[id] ?? 0;
+    if (n > 0) d.coins = Math.min(ECONOMY.maxCoins, d.coins + ECONOMY.duplicateRefund[spec.rarity]);
+    d.collection[id] = n + 1;
+    this.changed();
+  }
+  finish(won: boolean) {
+    this.sync();
     const d = this.data;
-    if (!won.length) d.streak = 0;
-    else {
-      d.wins++; d.streak++; d.bestStreak = Math.max(d.bestStreak, d.streak);
-      for (const id of won) {
-        const spec = DOLLS.find((x) => x.id === id)!, n = d.collection[id] ?? 0;
-        if (n > 0) d.coins = Math.min(ECONOMY.maxCoins, d.coins + ECONOMY.duplicateRefund[spec.rarity]);
-        d.collection[id] = n + 1;
-      }
-    }
+    if (won) { d.wins = Math.min(d.plays, d.wins + 1); d.streak++; d.bestStreak = Math.max(d.bestStreak, d.streak); } else d.streak = 0;
     this.changed();
   }
   claimBonus(): number {
-    if (this.data.bonusDay === today()) return 0;
+    this.sync();
+    // 코인이 가득이면 오늘 몫을 쓰지 않고 남겨 둔다
+    if (this.data.bonusDay === today() || this.data.coins >= ECONOMY.maxCoins) return 0;
     this.data.bonusDay = today();
     this.data.coins = Math.min(ECONOMY.maxCoins, this.data.coins + ECONOMY.dailyBonus);
     this.changed();
@@ -89,5 +101,17 @@ export class Store {
       else void this.push();
     } catch { this.online = false; }
   }
-  private async push() { if (this.online) try { await this.call('PUT', '/api/save', { save: this.data }); } catch { /* 다음 저장 때 다시 시도 */ } }
+  private retryAt = 0;
+  private async push() {
+    if (!this.online) {
+      // 서버가 나중에 켜졌을 수 있다. 1분에 한 번만 다시 잇는다
+      if (Date.now() > this.retryAt) { this.retryAt = Date.now() + 60000; await this.connect(false); }
+      return;
+    }
+    try { await this.call('PUT', '/api/save', { save: this.data }); } catch (e) {
+      this.online = false;
+      // 서버 DB가 초기화되어 토큰이 거절되면 새로 받는다
+      if ((e as Error).message === '401') { this.auth = null; try { localStorage.removeItem(AUTH); } catch { /* 막힘 */ } }
+    }
+  }
 }

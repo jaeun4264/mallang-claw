@@ -30,7 +30,8 @@ async function boot() {
   const api: GameApi = {
     on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
     startRound() { if (sim.phase !== 'idle' || !store.spend()) return false; sim.start(); return true; },
-    drop() { if (sim.phase === 'aim' || sim.phase === 'lower') { pressedUntil = performance.now() + 160; sim.drop(); } },
+    // 코인 넣기를 연타했을 때 그 자리에서 바로 내려가지 않게 한다
+    drop() { if ((sim.phase === 'aim' && sim.phaseTime > 0.4) || sim.phase === 'lower') { pressedUntil = performance.now() + 160; sim.drop(); } },
     setInput(x, z) { input.x = x; input.z = z; },
     setView(v) { stage.setMode(v); },
     view: () => stage.mode,
@@ -53,7 +54,8 @@ async function boot() {
 
   const buzz = (p: number | number[]) => { if (store.settings.haptics) navigator.vibrate?.(p); };
   function dispatch(e: GameEvent) {
-    if (e.type === 'roundEnd') store.finish(e.won);
+    if (e.type === 'won') store.win(e.doll);
+    if (e.type === 'roundEnd') store.finish(e.won.length > 0);
     if (e.type === 'topBump') { stage.bump(0.012); buzz(18); }
     if (e.type === 'touch') { stage.bump(0.004); buzz(10); }
     if (e.type === 'thud') stage.bump(0.006 * e.strength);

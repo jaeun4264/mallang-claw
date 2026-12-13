@@ -8,6 +8,12 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+node -e "process.exit(+process.versions.node.split('.')[0]<24?1:0)"
+if errorlevel 1 (
+  echo Node.js 24 or newer is required. Update it here: https://nodejs.org
+  pause
+  exit /b 1
+)
 if not exist "node_modules\vite\bin\vite.js" (
   echo Installing packages. This happens only once...
   call npm install --no-audit --no-fund

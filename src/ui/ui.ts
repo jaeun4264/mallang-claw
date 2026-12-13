@@ -408,11 +408,14 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
       resultTitle.textContent = d ? d.name : id;
       if (d) { resultTag.hidden = false; resultTag.dataset.rarity = d.rarity; resultTag.textContent = isNew ? '새 인형' : RARITY_NAME[d.rarity]; }
       const part = partLabel(ev.part ?? lastLift?.part ?? null, id);
-      const refund = d && !isNew ? ECONOMY.duplicateRefund[d.rarity] : 0;
+      // 같은 판에서 이미 나온 종류는 두 번째부터 환급된다
+      const seen: Record<string, number> = { ...roundStartCollection };
+      let refund = 0;
+      for (const w of ev.won) { const s = DOLLS.find((x) => x.id === w); if (s && (seen[w] ?? 0) > 0) refund += ECONOMY.duplicateRefund[s.rarity]; seen[w] = (seen[w] ?? 0) + 1; }
       const bits: string[] = [];
       if (part) bits.push(`잡은 곳: ${part}`);
       if (refund) bits.push(`이미 있어서 코인 ${refund}개를 돌려받았어요`);
-      if (ev.won.length > 1) bits.push(`한 번에 ${ev.won.length}개`);
+      if (ev.won.length > 1) bits.push(`한 번에 ${ev.won.length}개: ${ev.won.map((w) => DOLLS.find((x) => x.id === w)?.name ?? w).join(', ')}`);
       resultLine.textContent = bits.join(' · ') || (isNew ? '도감에 새로 담겼어요' : '');
     } else {
       resultArt.hidden = true; resultArt.removeAttribute('src');

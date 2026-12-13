@@ -31,6 +31,8 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.map': 'application/json',
   '.webmanifest': 'application/manifest+json',
 };
+const ORIGIN_OK = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i;
+const MAX_PLAYERS = 1000;
 const HOST_OK = /^(localhost|127\.0\.0\.1)(:\d{1,5})?$/i;
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -71,6 +73,7 @@ export function createServer(opts: ServerOptions): Promise<RunningServer> {
   const db = new DatabaseSync(opts.dbPath);
   db.exec(`CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS saves (player_id TEXT PRIMARY KEY REFERENCES players(id), data TEXT NOT NULL, updated_at INTEGER NOT NULL);`);
+  const countPlayers = db.prepare('SELECT COUNT(*) AS n FROM players');
   const insPlayer = db.prepare('INSERT INTO players (id, token_hash, created_at) VALUES (?, ?, ?)');
   const findPlayer = db.prepare('SELECT id FROM players WHERE token_hash = ?');
   const getSave = db.prepare('SELECT data, updated_at FROM saves WHERE player_id = ?');
@@ -92,6 +95,7 @@ export function createServer(opts: ServerOptions): Promise<RunningServer> {
     if (pathname === '/api/players') {
       if (method !== 'POST') return fail(res, 405, 'method_not_allowed', '허용되지 않는 요청입니다.');
       await readBody(req, limit);
+      if ((countPlayers.get() as { n: number }).n >= MAX_PLAYERS) return fail(res, 507, 'too_many_players', '저장 공간이 가득 찼습니다.');
       const id = crypto.randomUUID();
       const token = crypto.randomBytes(32).toString('base64url');
       insPlayer.run(id, sha256(token), Date.now());
@@ -147,6 +151,9 @@ export function createServer(opts: ServerOptions): Promise<RunningServer> {
   const server = http.createServer((req, res) => {
     const handle = async () => {
       if (!HOST_OK.test(String(req.headers.host ?? ''))) return fail(res, 403, 'forbidden_host', '허용되지 않는 Host입니다.');
+      // 다른 웹사이트가 이 PC의 서버를 몰래 부르지 못하게 한다
+      const origin = req.headers.origin;
+      if (origin !== undefined && !ORIGIN_OK.test(origin)) return fail(res, 403, 'forbidden_origin', '허용되지 않는 Origin입니다.');
       const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (pathname.startsWith('/api/')) return api(req, res, pathname);
       return serveStatic(req, res, pathname);
