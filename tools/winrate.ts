@@ -3,8 +3,10 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ClawSim, initPhysics } from '../src/claw/sim.ts';
 import { makeRng } from '../src/core/rng.ts';
-import { MACHINE } from '../src/config/balance.ts';
+import { GRIP, MACHINE } from '../src/config/balance.ts';
 import { play } from './bot.ts';
+// 값을 바꿔 가며 재기: GRIP='{"lift":0.2}' node tools/winrate.ts
+if (process.env.GRIP) Object.assign(GRIP, JSON.parse(process.env.GRIP));
 const PLANS = { aimed: { err: 0.008, wait: 3.2 }, novice: { err: 0.045, wait: 0.1, picky: false } };
 export interface Row { plan: string; won: string[]; miss: string | null; target: string; secs: number; bad: number; ms: number; lifted: string | null; part: string | null }
 if (process.send) {

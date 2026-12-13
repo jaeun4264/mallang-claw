@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MACHINE } from '../config/balance.ts';
 import { glbUrl } from './dollMesh.ts';
 
-const { halfW: W, halfD: D, ceilingY: H, chute: C, chuteWallH, binY } = MACHINE;
+const { halfW: W, halfD: D, ceilingY: H, chute: C, chuteWallH, binY, baseY } = MACHINE;
 const rbox = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, r = 0.012) => {
   const g = new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, 3, Math.min(r, (x1 - x0) / 2.01, (y1 - y0) / 2.01, (z1 - z0) / 2.01)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   return g;
@@ -60,10 +60,10 @@ export class MachineView {
     add(mergeGeometries([
       rbox(-X, -W, -0.02, H, D, Z), rbox(W, X, -0.02, H, D, Z), rbox(-X, -W, -0.02, H, -Z, -D), rbox(W, X, -0.02, H, -Z, -D),
     ])!, red, true, shell);
-    add(mergeGeometries([rbox(C.maxX + 0.01, X, -0.62, -0.03, -Z, D - 0.002, 0.02), rbox(-X, C.maxX + 0.02, -0.62, -0.03, -Z, C.minZ - 0.012, 0.02), rbox(-X, C.maxX + 0.02, -0.62, binY - 0.02, -Z, D - 0.002, 0.02), rbox(-X, -W - 0.01, -0.62, -0.03, -Z, D - 0.002, 0.01),
+    add(mergeGeometries([rbox(C.maxX + 0.01, X, baseY + 0.06, -0.03, -Z, D - 0.002, 0.02), rbox(-X, C.maxX + 0.02, baseY + 0.06, -0.03, -Z, C.minZ - 0.012, 0.02), rbox(-X, C.maxX + 0.02, baseY + 0.06, binY - 0.02, -Z, D - 0.002, 0.02), rbox(-X, -W - 0.01, baseY + 0.06, -0.03, -Z, D - 0.002, 0.01),
       // 앞판은 상품 출구 자리를 비운다
-      rbox(C.maxX - 0.02, X, -0.62, -0.03, D, Z), rbox(-X, C.maxX + 0.01, -0.62, binY - 0.0, D, Z), rbox(-X, C.maxX + 0.01, -0.15, -0.03, D, Z), rbox(-X, C.minX + 0.03, binY - 0.02, -0.12, D, Z)])!, red, false, shell);
-    add(rbox(-X - 0.015, X + 0.015, -0.68, -0.6, -Z, Z + 0.015), dark, false, shell);
+      rbox(C.maxX - 0.02, X, baseY + 0.06, -0.03, D, Z), rbox(-X, C.maxX + 0.01, baseY + 0.06, binY - 0.0, D, Z), rbox(-X, C.maxX + 0.01, -0.15, -0.03, D, Z), rbox(-X, C.minX + 0.03, binY - 0.02, -0.12, D, Z)])!, red, false, shell);
+    add(rbox(-X - 0.015, X + 0.015, baseY, baseY + 0.08, -Z, Z + 0.015), dark, false, shell);
     add(rbox(-X - 0.02, X + 0.02, H, H + 0.2, -Z - 0.01, Z + 0.03, 0.03), red, false, this.roof);
     shell.add(this.roof);
     // 크롬 테
@@ -146,7 +146,7 @@ export class MachineView {
     const tile = canvasTex(512, 512, (c) => { c.fillStyle = '#46566a'; c.fillRect(0, 0, 512, 512); for (let j = 0; j < 8; j++) for (let i = -1; i < 5; i++) { const v = 78 + ((i * 37 + j * 71) % 17); c.fillStyle = `rgb(${v - 8},${v + 8},${v + 28})`; c.fillRect(i * 128 + (j % 2) * 64 + 2, j * 64 + 2, 124, 60); } });
     tile.wrapS = tile.wrapT = THREE.RepeatWrapping; tile.repeat.set(5, 5);
     const ground = new THREE.Mesh(new THREE.CircleGeometry(4.5, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tile, roughness: 0.95 }));
-    ground.position.y = -0.68; this.group.add(ground);
+    ground.position.y = baseY; this.group.add(ground);
     const back = canvasTex(2048, 1024, (c) => {
       const g = c.createLinearGradient(0, 0, 0, 1024); g.addColorStop(0, '#16202d'); g.addColorStop(0.45, '#2c3d52'); g.addColorStop(0.62, '#6a5a64'); g.addColorStop(0.72, '#2a3647'); g.addColorStop(1, '#1b2532'); c.fillStyle = g; c.fillRect(0, 0, 2048, 1024);
       let r = 7; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);

@@ -5,7 +5,7 @@ import { mountUI } from './ui.ts';
 
 const q = new URLSearchParams(location.search);
 const save: SaveData = { version: 1, coins: 7, refillAt: Date.now() + 41_000, bonusDay: '', collection: { bear: 3, bunny: 1, star: 1 }, plays: 5, wins: 5, streak: 0, bestStreak: 2 };
-const settings: Settings = { sound: 0.7, music: 0.4, haptics: true, reducedMotion: false };
+const settings: Settings = { sound: 0.7, music: 0.4, haptics: true, reducedMotion: false, laser: true };
 let phase: Phase = 'idle', timeLeft = 30, grip = 0, view: ViewMode = 'front';
 let input = { x: 0, z: 0 };
 const log: string[] = [];

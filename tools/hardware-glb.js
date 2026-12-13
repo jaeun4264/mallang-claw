@@ -2,6 +2,8 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {FINGER_PATH} from '../src/claw/sim.ts'
+import {MACHINE} from '../src/config/balance.ts'
+const {ceilingY:H,baseY:B,binY:BIN}=MACHINE,R0=H-1.25
 
 function finger(){
  const curve=new T.CatmullRomCurve3(FINGER_PATH.map(([x,y])=>new T.Vector3(x,y,0)),false,'catmullrom',.42)
@@ -51,17 +53,17 @@ export function hardware(id){
   }
  }else{
   for(const s of [-1,1])for(const t of [-1,1]){
-   box(red,s*.477,.61,t*.387,.034,1.28,.034)
-   box(metal,s*.477,.61,t*.402,.012,1.27,.004)
+   box(red,s*.477,(H-.03)/2,t*.387,.034,H+.03,.034)
+   box(metal,s*.477,(H-.03)/2,t*.402,.012,H+.02,.004)
   }
-  box(dark,0,-.644,0,1.008,.072,.825)
-  box(red,.167,-.326,0,.654,.592,.808)
-  box(red,-.462,-.326,0,.064,.592,.808)
+  box(dark,0,B+.036,0,1.008,.072,.825)
+  box(red,.167,(B+.028)/2,0,.654,-B-.088,.808)
+  box(red,-.462,(B+.028)/2,0,.064,-B-.088,.808)
   box(red,-.295,-.09,.387,.27,.12,.034)
-  box(red,-.295,-.521,0,.27,.202,.808)
+  box(red,-.295,(B+.058+BIN)/2,0,.27,BIN-B-.058,.808)
   box(metal,0,-.04,.405,.99,.02,.015)
-  for(const x of [-.44,-.15])box(cream,x,-.285,.406,.018,.304,.016)
-  for(const y of [-.14,-.43])box(cream,-.295,y,.406,.29,.018,.016)
+  for(const x of [-.44,-.15])box(cream,x,(BIN-.15)/2,.406,.018,-BIN-.116,.016)
+  for(const y of [-.14,BIN-.01])box(cream,-.295,y,.406,.29,.018,.016)
   box(cream,.14,-.11,.485,.66,.067,.187,undefined,.02)
   cyl(dark,-.03,-.073,.49,.045,.012)
   cyl(metal,-.03,-.036,.49,.008,.072,'stick')
@@ -72,9 +74,9 @@ export function hardware(id){
   box(metal,.293,-.311,.414,.092,.08,.008)
   box(dark,.293,-.311,.42,.012,.058,.006)
   for(let i=0;i<5;i++)box(dark,.012,-.304-.019*i,.405,.118,.008,.007)
-  box(red,0,1.35,0,1.03,.2,.854,'roof',.034)
-  box(metal,0,1.262,.426,.984,.015,.01,'roof')
-  box(cream,0,1.355,.428,.81,.134,.018,'roof')
+  box(red,0,1.35+R0,0,1.03,.2,.854,'roof',.034)
+  box(metal,0,1.262+R0,.426,.984,.015,.01,'roof')
+  box(cream,0,1.355+R0,.428,.81,.134,.018,'roof')
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=160
   const c=canvas.getContext('2d')
   c.fillStyle='#FFF4E0';c.fillRect(0,0,1024,160)
@@ -90,8 +92,8 @@ export function hardware(id){
    c.fill()
   }
   const sign=mat('#ffffff');sign.map=new T.CanvasTexture(canvas);sign.map.colorSpace=T.SRGBColorSpace
-  add(sign,new T.BoxGeometry(.784,.122,.002).translate(0,1.355,.438),'roof')
-  for(const x of [-.454,.454])for(let i=0;i<3;i++)ball(cream,x,1.302+.052*i,.429,.018,'roof')
+  add(sign,new T.BoxGeometry(.784,.122,.002).translate(0,1.355+R0,.438),'roof')
+  for(const x of [-.454,.454])for(let i=0;i<3;i++)ball(cream,x,1.302+R0+.052*i,.429,.018,'roof')
  }
  for(const {m,name,geos} of parts.values()){
   const o=new T.Mesh(mergeGeometries(geos),m)

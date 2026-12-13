@@ -14,6 +14,8 @@ try{
  await page.exposeFunction('saveModel',(name,b64)=>writeFileSync('models-glb/'+name+'.glb',Buffer.from(b64,'base64')))
  const ids=DOLLS.map(d=>d.id)
  if(!process.argv.includes('--dolls'))ids.push('cabinet','claw_head','claw_finger')
+ const only=process.argv.find(a=>a.startsWith('--only='))?.slice(7).split(',')
+ if(only)ids.splice(0,ids.length,...only)
  const report=await page.evaluate(async ids=>{
   const {GLTFExporter}=await import('/node_modules/three/examples/jsm/exporters/GLTFExporter.js')
   const {doll,measure}=await import('/tools/plush-glb.js')
@@ -33,5 +35,5 @@ try{
   return rows
  },ids)
  console.table(report)
- writeFileSync('models-glb/README.md','# 말랑 뽑기방 모델\n\n게임 폴더에서 `node tools/make-glb.mjs`로 다시 생성합니다. 같은 이름의 GLB를 덮어씁니다.\n\n| 파일 | 가로 × 높이 × 깊이 (cm) | 삼각형 | 재질 |\n|---|---|---:|---:|\n'+report.map(([id,...rest])=>'| '+id+'.glb | '+rest.join(' | ')+' |').join('\n')+'\n')
+ if(!only)writeFileSync('models-glb/README.md','# 말랑 뽑기방 모델\n\n게임 폴더에서 `node tools/make-glb.mjs`로 다시 생성합니다. 같은 이름의 GLB를 덮어씁니다.\n\n| 파일 | 가로 × 높이 × 깊이 (cm) | 삼각형 | 재질 |\n|---|---|---:|---:|\n'+report.map(([id,...rest])=>'| '+id+'.glb | '+rest.join(' | ')+' |').join('\n')+'\n')
 }finally{await browser?.close();await server.close()}

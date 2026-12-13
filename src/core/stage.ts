@@ -43,7 +43,7 @@ export class Stage {
     this.scene.environmentIntensity = 0.42;
     this.scene.background = new THREE.Color('#16202d');
     const key = new THREE.SpotLight('#FFF0D6', 3.1, 4, 1.02, 0.6, 0.9);
-    key.position.set(0.1, 1.235, 0.24); key.target.position.set(0, 0, -0.02);
+    key.position.set(0.1, MACHINE.ceilingY - 0.015, 0.24); key.target.position.set(0, 0, -0.02);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.camera.near = 0.1; key.shadow.camera.far = 2.2; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.004; key.shadow.radius = 4;
     const fill = new THREE.PointLight('#FFE3C0', 0.8, 3, 1.5); fill.position.set(-0.2, 0.95, 0.75);
     const street = new THREE.DirectionalLight('#8fb4e0', 0.55); street.position.set(-2, 2, 3);
@@ -96,14 +96,14 @@ export class Stage {
 
   bump(a: number) { this.shake = Math.max(this.shake, a); }
 
-  render(alpha: number, t: number, dt: number, sim: ClawSim, input: { x: number; z: number }, pressed: boolean, reduced: boolean) {
+  render(alpha: number, t: number, dt: number, sim: ClawSim, input: { x: number; z: number }, pressed: boolean, reduced: boolean, laser: boolean) {
     const [h, ...f] = this.clawTracks;
     this.claw.head.position.lerpVectors(h.p0, h.p1, alpha); this.claw.head.quaternion.slerpQuaternions(h.q0, h.q1, alpha);
     f.forEach((k, i) => { this.claw.fingers[i].position.lerpVectors(k.p0, k.p1, alpha); this.claw.fingers[i].quaternion.slerpQuaternions(k.q0, k.q1, alpha); });
     const r = this.rail, m = THREE.MathUtils.lerp;
     this.claw.update(m(r.x0, r.x1, alpha), m(r.z0, r.z1, alpha), m(r.c0, r.c1, alpha));
     for (const v of this.views.values()) v.tracks.forEach((k, i) => v.view.setBone(i, P.lerpVectors(k.p0, k.p1, alpha), Q.slerpQuaternions(k.q0, k.q1, alpha)));
-    this.dot.visible = sim.phase === 'aim' || (sim.phase === 'lower' && sim.cable < 0.5);
+    this.dot.visible = laser && (sim.phase === 'aim' || (sim.phase === 'lower' && sim.cable < 0.5));
     if (this.dot.visible) {
       const hp = this.claw.head.position, hit = sim.castDown(hp.x, hp.y - 0.22, hp.z);
       this.dot.position.set(hp.x, hit.y + 0.003, hp.z); P.set(hit.nx, hit.ny, hit.nz); this.dot.quaternion.setFromUnitVectors(FWD, P);
@@ -115,17 +115,17 @@ export class Stage {
 
   private moveCamera(dt: number, sim: ClawSim, reduced: boolean) {
     const asp = this.camera.aspect, tall = asp < 0.8;
-    const base = { front: [0, 0.2], side: [1.32, 0.16], top: [0, 1.32] }[this.mode];
+    const base = { front: [0, 0.2], left: [-Math.PI / 2, 0.14], right: [Math.PI / 2, 0.14], top: [0, 1.32] }[this.mode];
     this.yawT = base[0] + this.drag.x; this.pitchT = base[1] + this.drag.y;
     const k = 1 - Math.exp(-dt * (reduced ? 30 : 7));
     this.yaw += (this.yawT - this.yaw) * k; this.pitch += (this.pitchT - this.pitch) * k;
     // 세로 화면은 폭, 가로 화면은 높이가 기준
     const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const want = Math.max((tall ? 0.6 : 0.71) / half, (tall ? 0.56 : 0.6) / (half * asp)) + 0.36;
+    const want = Math.max((tall ? 0.52 : 0.61) / half, (tall ? 0.56 : 0.6) / (half * asp)) + 0.36;
     const busy = sim.phase === 'close' || sim.phase === 'lift' || sim.phase === 'top';
     this.focus += ((busy && !reduced ? 1 : 0) - this.focus) * (1 - Math.exp(-dt * 2.6));
     this.dist += (want * (1 - 0.13 * this.focus) - this.dist) * k;
-    const hp = this.claw.head.position, ly = (tall ? 0.42 : 0.53) - (this.mode === 'top' ? 0.2 : 0);
+    const hp = this.claw.head.position, ly = (tall ? 0.36 : 0.44) - (this.mode === 'top' ? 0.16 : 0);
     P.set(hp.x * 0.35 * this.focus, ly + (hp.y - 0.1 - ly) * 0.3 * this.focus, hp.z * 0.3 * this.focus);
     this.look.lerp(P, k);
     const cp = Math.cos(this.pitch);

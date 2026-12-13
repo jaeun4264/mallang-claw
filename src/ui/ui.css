@@ -247,3 +247,7 @@
 /* 좁은 세로 화면: 남은 시간을 위쪽 단추 사이에 넣어 간판을 가리지 않는다 */
 @media (max-width: 560px) and (orientation: portrait) { .ui[data-aim="true"] .time-pill { margin-top: -60px; padding-inline: 12px; } .ui .time-pill .time-label { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ui .nocoin.nudge { animation: none; } }
+/* 조준 레이저 단추 */
+.ui .laser-dot { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--tomato); background: radial-gradient(circle, var(--tomato) 0 3px, transparent 3.5px); flex: none; }
+.ui .laser-btn[aria-pressed="false"] .laser-dot { border-color: var(--steel); background: linear-gradient(45deg, transparent 43%, var(--steel) 43% 57%, transparent 57%); }
+@media (max-width: 560px) and (orientation: portrait) { .ui .laser-btn { position: absolute; right: 0; top: 60px; } }

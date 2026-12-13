@@ -87,7 +87,7 @@ async function boot() {
     const cs = sim.carriage, v = sim.head.linvel(), moving = Math.hypot(cs.vx, cs.vz) / CLAW.moveSpeed;
     const winch = sim.phase === 'lower' ? -1 : sim.phase === 'lift' ? 1 : 0;
     audio.frame({ moving: Math.min(1, moving), winch, swing: Math.min(1, Math.hypot(v.x - cs.vx, v.z - cs.vz) / 0.4) });
-    stage.render(manual ? 1 : acc / TICK, now / 1000, Math.min(dt, 0.05), sim, sim.phase === 'aim' ? sim.input : { x: 0, z: 0 }, now < pressedUntil, store.settings.reducedMotion);
+    stage.render(manual ? 1 : acc / TICK, now / 1000, Math.min(dt, 0.05), sim, sim.phase === 'aim' ? sim.input : { x: 0, z: 0 }, now < pressedUntil, store.settings.reducedMotion, store.settings.laser);
   }
   requestAnimationFrame(frame);
 

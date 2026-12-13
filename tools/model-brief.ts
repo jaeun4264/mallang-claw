@@ -95,7 +95,7 @@ o += `
 대상: 인형뽑기 기계 겉모습. 토마토색(#E4533D) 몸체, 크림색(#FFF4E0) 조작판, 크롬 테, 위쪽 간판(글자 "말랑 뽑기방"), 전구 장식
 단위 미터, Y 위, 정면 +Z, 원점 = 유리 상자 안쪽 바닥의 가운데
 - 유리 상자 안쪽 공간: x ${-MACHINE.halfW}~${MACHINE.halfW}, y 0~${MACHINE.ceilingY}, z ${-MACHINE.halfD}~${MACHINE.halfD}. 이 안에는 아무것도 넣지 말 것
-- 네 모서리 기둥은 이 공간 바로 바깥, 두께 0.034. 지붕은 y ${MACHINE.ceilingY}~1.45, 하부장은 y -0.68~-0.03
+- 네 모서리 기둥은 이 공간 바로 바깥, 두께 0.034. 지붕은 y ${MACHINE.ceilingY}~${MACHINE.ceilingY + 0.2}, 하부장은 y ${MACHINE.baseY}~-0.03
 - 상품 출구: 정면 하부장의 x ${c.minX + 0.03}~${c.maxX}, y ${MACHINE.binY}~-0.15 부분은 뚫어 둘 것
 - 유리판은 넣지 말 것(앞, 좌, 우는 뚫려 있어야 함). 바닥, 뒷벽, 배출구도 게임이 그리므로 넣지 말 것
 - 조이스틱과 버튼은 조작판에 붙은 장식으로 포함
@@ -130,4 +130,4 @@ o += `
 - 들렸을 때 팔다리가 자연스럽게 늘어지는가 (찢어지면 "팔다리를 몸통과 떨어뜨려 줘")
 - 파일을 읽지 못하면 게임은 멈추지 않고 기본 인형으로 돌아갑니다
 `;
-writeFileSync(new URL('../../모델링_요청서_GPT용.md', import.meta.url), o);
+writeFileSync(new URL('../docs/모델링_요청서_GPT용.md', import.meta.url), o);

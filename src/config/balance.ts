@@ -5,16 +5,18 @@ export const MACHINE = {
   halfW: 0.46,
   halfD: 0.37,
   /** 크레인 레일 높이 */
-  railY: 1.12,
+  railY: 0.92,
   /** 유리 천장 높이 */
-  ceilingY: 1.25,
+  ceilingY: 1.04,
   /** 배출구 구멍(바닥에 뚫려 있음)의 안쪽 경계 */
   chute: { minX: -0.46, maxX: -0.16, minZ: 0.07, maxZ: 0.37 },
   /** 배출구를 두른 투명 칸막이 높이와 두께 */
   chuteWallH: 0.2,
   chuteWallT: 0.012,
   /** 상품 받침 높이 (바닥보다 아래) */
-  binY: -0.42,
+  binY: -0.36,
+  /** 기계 밑면(땅) 높이 */
+  baseY: -0.55,
 } as const;
 
 export const CLAW = {
@@ -24,8 +26,8 @@ export const CLAW = {
   /** 벽에서 이만큼 안쪽까지만 간다 */
   wallMargin: 0.1,
   /** 줄 길이: 다 감았을 때 / 최대로 풀었을 때 */
-  cableMin: 0.2,
-  cableMax: 0.87,
+  cableMin: 0.17,
+  cableMax: 0.67,
   lowerSpeed: 0.46,
   liftSpeed: 0.4,
   /** 상승 시작 가속 (덜컹하는 정도) */
@@ -50,10 +52,10 @@ export const CLAW = {
 
 /** 집게 힘 (발 하나의 관절 토크 한도). 실제 기계처럼 꼭대기에서 힘이 풀리는 구간이 있고, 화면 게이지로 그대로 보여준다. */
 export const GRIP = {
-  close: 0.5,
-  lift: 0.38,
+  close: 0.3,
+  lift: 0.115,
   /** 꼭대기에 '턱' 닿은 뒤부터 배출구까지 */
-  carry: 0.22,
+  carry: 0.055,
   open: 0.5,
 } as const;
 
@@ -93,7 +95,7 @@ export const ECONOMY = {
 } as const;
 
 /** 목표 성공률 (자동 시뮬레이션으로 맞춘다) */
-export const TARGET = { novice: [0.15, 0.35], aimed: [0.45, 0.75] } as const;
+export const TARGET = { novice: [0.1, 0.25], aimed: [0.3, 0.45] } as const;
 
 export type Rarity = 'common' | 'rare' | 'legend';
 export type V3 = readonly [number, number, number];

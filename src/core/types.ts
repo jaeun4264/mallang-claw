@@ -54,8 +54,8 @@ export interface SaveData {
   bestStreak: number;
 }
 
-export interface Settings { sound: number; music: number; haptics: boolean; reducedMotion: boolean }
-export type ViewMode = 'front' | 'side' | 'top';
+export interface Settings { sound: number; music: number; haptics: boolean; reducedMotion: boolean; /** 조준 레이저 */ laser: boolean }
+export type ViewMode = 'front' | 'left' | 'right' | 'top';
 
 /** main.ts가 UI에 넘기는 손잡이. UI는 이것 말고 게임을 직접 건드리지 않는다. */
 export interface GameApi {

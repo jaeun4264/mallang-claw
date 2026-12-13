@@ -11,8 +11,8 @@ const SVG = {
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
 };
 
-const VIEW_NAME: Record<ViewMode, string> = { front: '정면', side: '옆', top: '위' };
-const VIEW_NEXT: Record<ViewMode, ViewMode> = { front: 'side', side: 'top', top: 'front' };
+const VIEW_NAME: Record<ViewMode, string> = { front: '정면', left: '왼쪽', right: '오른쪽', top: '위' };
+const VIEW_NEXT: Record<ViewMode, ViewMode> = { front: 'left', left: 'right', right: 'top', top: 'front' };
 const RARITY_NAME = { common: '흔함', rare: '희귀', legend: '전설' } as const;
 const GRIP_PHASES: ReadonlySet<Phase> = new Set<Phase>(['close', 'lift', 'top', 'return', 'settle']);
 const JOY_KEYS: Record<string, [number, number]> = {
@@ -94,9 +94,11 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
   const dexBtn = h('button', { class: 'btn btn-cream btn-icon', type: 'button', 'aria-label': '도감 (B)' }, icon(SVG.book), h('span', { class: 'lbl' }, '도감'));
   const viewLbl = h('span', { class: 'lbl' }, VIEW_NAME[view]);
   const viewBtn = h('button', { class: 'btn btn-cream btn-icon', type: 'button', 'aria-label': '시점 바꾸기 (C)' }, icon(SVG.eye), viewLbl);
+  const laserLbl = h('span', { class: 'lbl' }, '레이저');
+  const laserBtn = h('button', { class: 'btn btn-cream btn-icon laser-btn', type: 'button', 'aria-label': '조준 레이저 (L)' }, h('i', { class: 'laser-dot', 'aria-hidden': 'true' }), laserLbl);
   const setBtn = h('button', { class: 'btn btn-cream btn-icon', type: 'button', 'aria-label': '설정' }, icon(SVG.gear), h('span', { class: 'lbl' }, '설정'));
   const topLeft = h('div', { class: 'top tl' }, coinChip, dexBtn);
-  const topRight = h('div', { class: 'top tr' }, viewBtn, setBtn);
+  const topRight = h('div', { class: 'top tr' }, laserBtn, viewBtn, setBtn);
 
   // 가운데 위: 남은 시간 / 결과
   const timeNum = h('b', {}, '0');
@@ -126,7 +128,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
   const joy = h('div', { class: 'joy', 'aria-label': '이동 조이스틱', role: 'application' }, h('i', { class: 'joy-ring' }), knob);
   const domeLbl = h('span', { class: 'dome-lbl' }, '코인 넣기');
   const dome = h('button', { class: 'dome', type: 'button', 'data-drop': '1' }, h('i', { class: 'dome-shine' }), domeLbl);
-  const keyHint = h('p', { class: 'keyhint' }, '방향키 이동 · 스페이스 코인 넣기, 내리기 · C 시점 · B 도감');
+  const keyHint = h('p', { class: 'keyhint' }, '방향키 이동 · 스페이스 코인 넣기, 내리기 · Q·E 좌우 보기 · C 시점 · L 레이저');
   const controls = h('div', { class: 'controls' }, joy, h('div', { class: 'dome-wrap' }, dome));
 
   // ── 대화상자 ──
@@ -181,6 +183,8 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     dome.dataset.on = String(on);
     dome.setAttribute('aria-label', label);
     viewLbl.textContent = VIEW_NAME[view];
+    const laser = api.settings().laser;
+    laserBtn.setAttribute('aria-pressed', String(laser)); laserLbl.textContent = laser ? '레이저 켬' : '레이저 끔';
   }
   function setCoins(n: number) {
     if (coinNum.textContent === String(n)) return;
@@ -206,6 +210,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     startBtn.blur();
   });
   press(viewBtn, cycleView);
+  press(laserBtn, toggleLaser);
   press(dexBtn, () => (canMenu() ? openDex() : showMenuBlocked()));
   press(setBtn, () => (canMenu() ? openSettings() : showMenuBlocked()));
   press(bonusBtn, () => {
@@ -219,6 +224,9 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     reshuffleNote.textContent = ok ? '인형을 새로 섞었어요' : '지금은 섞을 수 없어요';
     if (ok) sound('tap');
   });
+  function toggleLaser() { api.setSettings({ laser: !api.settings().laser }); sound('tap'); sync(); }
+  /** 한 번 누르면 그쪽 옆면, 다시 누르면 정면 */
+  function lookSide(v: ViewMode) { view = api.view() === v ? 'front' : v; api.setView(view); sound('tap'); sync(); }
   function cycleView() {
     view = VIEW_NEXT[api.view()];
     api.setView(view); sound('tap'); sync();
@@ -327,6 +335,9 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     }
     if (e.repeat || !onBody) return;
     if (e.code === 'KeyC') cycleView();
+    else if (e.code === 'KeyQ') lookSide('left');
+    else if (e.code === 'KeyE') lookSide('right');
+    else if (e.code === 'KeyL') toggleLaser();
     else if (e.code === 'KeyB' && canMenu()) { openedByKey = true; openDex(); }
   });
   addEventListener('keyup', (e) => {
@@ -464,7 +475,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     }
     if (GRIP_PHASES.has(phase)) {
       const g = Math.round(clamp(l.grip, 0, 1) * 50) / 50;
-      if (g !== lastGrip) { lastGrip = g; gripFill.style.transform = `scaleY(${g})`; gauge.dataset.low = String(g < 0.55); gauge.setAttribute('aria-valuenow', String(Math.round(g * 100))); }
+      if (g !== lastGrip) { lastGrip = g; gripFill.style.transform = `scaleY(${g})`; gauge.dataset.low = String(g < 0.25); gauge.setAttribute('aria-valuenow', String(Math.round(g * 100))); }
     }
     if (root.dataset.nocoin === 'true') {
       const left = Math.max(0, Math.ceil((save.refillAt - Date.now()) / 1000));

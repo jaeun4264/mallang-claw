@@ -470,7 +470,7 @@ export class ClawSim {
     for (const d of [...this.dolls]) if (d.state === 'won') this.removeDoll(d);
     this.rescue();
     // 뽑힌 만큼 채운다: 뒤쪽 위에서 떨어진다
-    while (this.dolls.length < DOLL_PHYSICS.count) this.addDoll(this.pickSpec(), (this.rng() - 0.4) * 0.6, 0.5 + 0.22 * (DOLL_PHYSICS.count - this.dolls.length), -0.1 - this.rng() * 0.15);
+    for (let k = 0; this.dolls.length < DOLL_PHYSICS.count; k++) this.addDoll(this.pickSpec(), ((k % 3) - 0.5) * 0.28 + (this.rng() - 0.5) * 0.06, 0.55 + 0.2 * Math.min(1, Math.floor(k / 3)), -0.1 - this.rng() * 0.12);
     this.emit({ type: 'roundEnd', won: this.roundWon, miss: this.roundWon.length ? null : this.missStage, part: this.lastHeldPart });
     this.setPhase('idle');
   }

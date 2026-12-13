@@ -22,7 +22,7 @@ export class Store {
     if (!s && raw !== null) { write(KEY + '.bak', raw); s = repairSave(raw); }
     this.data = s ?? { version: 1, coins: ECONOMY.startCoins, refillAt: 0, bonusDay: '', collection: {}, plays: 0, wins: 0, streak: 0, bestStreak: 0 };
     const t = read(SET) as Partial<Settings> | null, n = (v: unknown, d: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
-    this.settings = { sound: n(t?.sound, 0.8), music: n(t?.music, 0.35), haptics: t?.haptics !== false, reducedMotion: typeof t?.reducedMotion === 'boolean' ? t.reducedMotion : matchMedia('(prefers-reduced-motion: reduce)').matches };
+    this.settings = { sound: n(t?.sound, 0.8), music: n(t?.music, 0.35), haptics: t?.haptics !== false, laser: t?.laser !== false, reducedMotion: typeof t?.reducedMotion === 'boolean' ? t.reducedMotion : matchMedia('(prefers-reduced-motion: reduce)').matches };
     this.refill();
     setInterval(() => this.refill(), 1000);
     // 다른 탭에서 바뀐 내용을 따라간다
@@ -92,7 +92,8 @@ export class Store {
   }
   private online = false;
   private async connect(fresh: boolean) {
-    if (import.meta.env?.DEV || !location.protocol.startsWith('http')) return;
+    // 저장 서버는 이 PC에서 켰을 때만 있다. 웹에 배포된 곳에서는 브라우저 저장만 쓴다
+    if (import.meta.env?.DEV || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname ?? '')) return;
     try {
       const a = read(AUTH) as { id?: unknown; token?: unknown } | null;
       if (typeof a?.id === 'string' && typeof a.token === 'string') this.auth = { id: a.id, token: a.token };
