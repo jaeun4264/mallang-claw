@@ -1,0 +1,27 @@
+{
+  "name": "claw-game",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node node_modules/vite/bin/vite.js",
+    "build": "node node_modules/vite/bin/vite.js build",
+    "check": "node node_modules/typescript/bin/tsc --noEmit",
+    "test": "node --test",
+    "start": "node server/main.ts"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "playwright-core": "^1.66.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

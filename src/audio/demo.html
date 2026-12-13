@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>audio demo</title>
+<body style="font:14px sans-serif"><h3>소리 확인 (버튼 = 실제 재생, 측정은 오프라인 렌더)</h3>
+<div id="b"></div><pre id="out"></pre>
+<script type="module">
+import { createAudio } from './audio.ts';
+const live = createAudio();
+const ev = {
+  coin: { type:'phase', phase:'aim', prev:'idle' }, close: { type:'phase', phase:'close', prev:'lower' },
+  release: { type:'phase', phase:'release', prev:'return' }, touch: { type:'touch', strength:1 },
+  slip: { type:'slip', speed:3 }, topBump: { type:'topBump' }, dropped: { type:'dropped', doll:'a', stage:'lift' },
+  thud: { type:'thud', strength:1 }, won: { type:'won', doll:'a' }, fail: { type:'roundEnd', won:[], miss:'lift', part:null },
+};
+const uis = ['tap','coin','open','close'];
+const SR = 44100;
+async function measure(name, fn, secs) {
+  const oc = new OfflineAudioContext(1, SR * secs, SR);
+  const a = createAudio({ ctx: oc, offlineMusicSeconds: name === 'music' ? secs : 0 });
+  a.unlock(); fn(a);
+  const buf = await oc.startRendering(), d = buf.getChannelData(0);
+  let peak = 0, last = 0, sq = 0;
+  for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; if (v > 0.002) last = i; sq += d[i]*d[i]; }
+  return { name, peak: +peak.toFixed(3), rms: +Math.sqrt(sq/d.length).toFixed(4), lenSec: +(last/SR).toFixed(2), clip: peak > 1 };
+}
+window.measureAll = async () => {
+  const r = [];
+  for (const k in ev) r.push(await measure(k, a => a.handle(ev[k]), 2));
+  for (const k of uis) r.push(await measure('ui-'+k, a => a.ui(k), 1));
+  r.push(await measure('motor', a => { a.frame({moving:1,winch:0,swing:0}); }, 1.5));
+  r.push(await measure('winch-down', a => { a.frame({moving:0,winch:-1,swing:0}); }, 1.5));
+  r.push(await measure('winch-up', a => { a.frame({moving:0,winch:1,swing:0}); }, 1.5));
+  r.push(await measure('creak', a => { a.frame({moving:0,winch:0,swing:1}); }, 1.5));
+  r.push(await measure('everything', a => { a.frame({moving:1,winch:1,swing:1}); for (const k in ev) a.handle(ev[k]); }, 2));
+  r.push(await measure('music', () => {}, 30));
+  // 안전성: unlock 전 호출, 중복 unlock
+  const x = createAudio(); x.handle(ev.won); x.frame({moving:1,winch:0,swing:0}); x.ui('tap'); x.unlock(); x.unlock();
+  r.push({ name:'safe-calls', ok:true });
+  return r;
+};
+const b = document.getElementById('b');
+const mk = (t, f) => { const e = document.createElement('button'); e.textContent = t; e.onclick = () => { live.unlock(); f(); }; b.append(e); };
+for (const k in ev) mk(k, () => live.handle(ev[k]));
+for (const k of uis) mk('ui-'+k, () => live.ui(k));
+mk('motor on', () => live.frame({moving:1,winch:0,swing:0}));
+mk('winch down', () => live.frame({moving:0,winch:-1,swing:0}));
+mk('winch up', () => live.frame({moving:0,winch:1,swing:0}));
+mk('creak', () => live.frame({moving:0,winch:0,swing:1}));
+mk('silence', () => live.frame({moving:0,winch:0,swing:0}));
+mk('측정', async () => { out.textContent = JSON.stringify(await measureAll(), null, 1); });
+</script></body>

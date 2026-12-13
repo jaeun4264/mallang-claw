@@ -1,0 +1,116 @@
+import { ClawSim, initPhysics, TICK } from './claw/sim.ts';
+import { CLAW, DOLLS } from './config/balance.ts';
+import { Stage } from './core/stage.ts';
+import { Store } from './core/store.ts';
+import type { GameApi, GameEvent } from './core/types.ts';
+import { loadDollAssets } from './models/dollMesh.ts';
+import { createAudio } from './audio/audio.ts';
+import { mountUI } from './ui/ui.ts';
+
+const MAX_CATCH_UP = 5;
+const loading = document.querySelector<HTMLElement>('#loading')!, bar = loading.querySelector<HTMLElement>('i')!;
+const params = new URLSearchParams(location.search), debug = import.meta.env.DEV || params.has('debug');
+
+async function boot() {
+  const [assets] = await Promise.all([loadDollAssets((d, n) => { bar.style.transform = `scaleX(${(d / n) * 0.8})`; }), initPhysics()]);
+  const newSeed = () => (params.has('seed') ? Number(params.get('seed')) : crypto.getRandomValues(new Uint32Array(1))[0]);
+  let sim = new ClawSim(newSeed());
+  sim.fill();
+  bar.style.transform = 'scaleX(1)';
+
+  const store = new Store(), audio = createAudio();
+  const stage = new Stage(document.querySelector('canvas')!, assets);
+  stage.attach(sim);
+  const subs = new Set<(e: GameEvent) => void>(), thumbs = new Map<string, string>();
+  const input = { x: 0, z: 0 };
+  let pressedUntil = 0;
+  const applySettings = () => audio.setVolume(store.settings.sound, store.settings.music);
+  applySettings();
+
+  const api: GameApi = {
+    on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
+    startRound() { if (sim.phase !== 'idle' || !store.spend()) return false; sim.start(); return true; },
+    drop() { if (sim.phase === 'aim' || sim.phase === 'lower') { pressedUntil = performance.now() + 160; sim.drop(); } },
+    setInput(x, z) { input.x = x; input.z = z; },
+    setView(v) { stage.setMode(v); },
+    view: () => stage.mode,
+    reshuffle() { if (sim.phase !== 'idle') return false; rebuild(newSeed()); return true; },
+    claimBonus: () => store.claimBonus(),
+    save: () => store.data,
+    onSave: (cb) => store.on(cb),
+    settings: () => ({ ...store.settings }),
+    setSettings(p) { store.saveSettings(p); applySettings(); },
+    live: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, grip: sim.gripLevel(), held: sim.held && sim.phase !== 'lower' ? sim.held.spec.name : null }),
+    thumbnail(id) { let t = thumbs.get(id); if (!t) thumbs.set(id, (t = stage.thumbnail(id))); return t; },
+  };
+  function rebuild(seed: number) { sim.dispose(); sim = new ClawSim(seed); sim.fill(); stage.attach(sim); }
+
+  const root = document.querySelector<HTMLElement>('#ui')!;
+  root.addEventListener('ui-sound', (e) => audio.ui((e as CustomEvent).detail));
+  const unlock = () => audio.unlock();
+  addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+  mountUI(root, api);
+
+  const buzz = (p: number | number[]) => { if (store.settings.haptics) navigator.vibrate?.(p); };
+  function dispatch(e: GameEvent) {
+    if (e.type === 'roundEnd') store.finish(e.won);
+    if (e.type === 'topBump') { stage.bump(0.012); buzz(18); }
+    if (e.type === 'touch') { stage.bump(0.004); buzz(10); }
+    if (e.type === 'thud') stage.bump(0.006 * e.strength);
+    if (e.type === 'won') { stage.machine.celebrate(); buzz([30, 40, 60]); }
+    audio.handle(e);
+    for (const s of subs) s(e);
+  }
+  function tick() {
+    // 입력은 화면 기준이므로 카메라 각도만큼 돌린다
+    const c = Math.cos(stage.yaw), s = Math.sin(stage.yaw);
+    sim.input = { x: input.x * c + input.z * s, z: -input.x * s + input.z * c };
+    sim.step();
+    stage.sync(sim);
+    for (const e of sim.drain()) dispatch(e);
+  }
+
+  let last = performance.now(), acc = 0, manual = false, fps = 60;
+  function frame(now: number) {
+    requestAnimationFrame(frame);
+    // rAF 시각은 performance.now()보다 이를 수 있다. 음수 간격이면 보간이 폭주한다
+    const dt = Math.max(0, Math.min(0.25, (now - last) / 1000)); last = now;
+    fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
+    if (!manual) {
+      acc += dt;
+      let n = 0;
+      while (acc >= TICK && n < MAX_CATCH_UP) { tick(); acc -= TICK; n++; }
+      if (n === MAX_CATCH_UP) acc = 0;
+    }
+    const cs = sim.carriage, v = sim.head.linvel(), moving = Math.hypot(cs.vx, cs.vz) / CLAW.moveSpeed;
+    const winch = sim.phase === 'lower' ? -1 : sim.phase === 'lift' ? 1 : 0;
+    audio.frame({ moving: Math.min(1, moving), winch, swing: Math.min(1, Math.hypot(v.x - cs.vx, v.z - cs.vz) / 0.4) });
+    stage.render(manual ? 1 : acc / TICK, now / 1000, Math.min(dt, 0.05), sim, sim.phase === 'aim' ? sim.input : { x: 0, z: 0 }, now < pressedUntil, store.settings.reducedMotion);
+  }
+  requestAnimationFrame(frame);
+
+  if (debug) {
+    (window as unknown as { __game: unknown }).__game = {
+      ready: true, api,
+      state: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, carriage: { ...sim.carriage }, cable: sim.cable, head: sim.head.translation(), held: sim.held?.spec.id ?? null, heldPart: sim.held && sim.heldPart >= 0 ? sim.held.spec.parts[sim.heldPart].label : null, save: store.data }),
+      /** 실제 시간 흐름을 멈추고 정확히 넘긴다. step(0)도 멈춘다. play()로 되돌린다 */
+      step: (sec: number) => { manual = true; for (let i = 0; i < Math.round(sec * 60); i++) tick(); },
+      play: () => { manual = false; acc = 0; },
+      setSeed: (n: number) => rebuild(n),
+      dolls: () => sim.dolls.map((d) => ({ uid: d.uid, id: d.spec.id, parts: d.spec.parts.map((p, i) => ({ id: p.id, pos: d.bodies[i].translation() })) })),
+      /** 집게를 부위 바로 위로 옮긴다 (검사용 순간이동, 흔들림 없음) */
+      aimAt: (uid: number, part: string, dx = 0, dz = 0) => { const d = sim.dolls.find((x) => x.uid === uid)!, t = d.bodies[d.spec.parts.findIndex((p) => p.id === part)].worldCom(); sim.teleport(t.x + dx, t.z + dz); },
+      stats: () => ({ fps: Math.round(fps), calls: stage.renderer.info.render.calls, triangles: stage.renderer.info.render.triangles, dolls: DOLLS.length, cam: stage.camera.position.toArray().map((v) => +v.toFixed(2)), yaw: stage.yaw }),
+    };
+  }
+  // 셰이더 준비와 첫 그림이 끝난 뒤에 로딩을 걷는다
+  await stage.renderer.compileAsync(stage.scene, stage.camera);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  loading.classList.add('done');
+  setTimeout(() => loading.remove(), 500);
+}
+boot().catch((e) => {
+  console.error(e);
+  loading.classList.add('fail');
+  loading.querySelector('p')!.textContent = '3D 화면을 켜지 못했어요. 브라우저를 최신으로 올리거나 하드웨어 가속을 켜고 다시 열어 주세요.';
+});

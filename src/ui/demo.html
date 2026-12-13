@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>UI 데모</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1E2A38; overscroll-behavior: none; }
+  /* 기계가 있는 자리 흉내: 가운데가 가려지는지 보려는 용도 */
+  #fake { position: fixed; inset: 8% 14% 14%; border-radius: 24px; background: #E4533D; display: grid; place-items: center; }
+  #fake i { width: 78%; height: 78%; border-radius: 14px; background: #FFF4E0; }
+  #bar { position: fixed; left: 50%; top: 0; transform: translateX(-50%); z-index: 99; display: flex; gap: 4px; flex-wrap: wrap; max-width: 90vw; font: 12px sans-serif; }
+  #bar button { font: inherit; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<div id="fake"><i></i></div>
+<div id="ui"></div>
+<script type="module" src="./demo.ts"></script>
+</body>
+</html>

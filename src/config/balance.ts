@@ -1,0 +1,254 @@
+// 조정할 수치는 모두 여기 모은다. 단위: m, kg, s, rad, N·m. 다른 파일을 import하지 않는다.
+
+/** 기계 안쪽 크기. 원점은 바닥 가운데, 정면(플레이어 쪽)이 +Z. */
+export const MACHINE = {
+  halfW: 0.46,
+  halfD: 0.37,
+  /** 크레인 레일 높이 */
+  railY: 1.12,
+  /** 유리 천장 높이 */
+  ceilingY: 1.25,
+  /** 배출구 구멍(바닥에 뚫려 있음)의 안쪽 경계 */
+  chute: { minX: -0.46, maxX: -0.16, minZ: 0.07, maxZ: 0.37 },
+  /** 배출구를 두른 투명 칸막이 높이와 두께 */
+  chuteWallH: 0.2,
+  chuteWallT: 0.012,
+  /** 상품 받침 높이 (바닥보다 아래) */
+  binY: -0.42,
+} as const;
+
+export const CLAW = {
+  /** 이동 최고 속도와 가속도. 가속이 클수록 많이 흔들린다 */
+  moveSpeed: 0.37,
+  moveAccel: 3.2,
+  /** 벽에서 이만큼 안쪽까지만 간다 */
+  wallMargin: 0.1,
+  /** 줄 길이: 다 감았을 때 / 최대로 풀었을 때 */
+  cableMin: 0.2,
+  cableMax: 0.87,
+  lowerSpeed: 0.46,
+  liftSpeed: 0.4,
+  /** 상승 시작 가속 (덜컹하는 정도) */
+  liftAccel: 1.6,
+  returnSpeed: 0.32,
+  /** 줄의 뻣뻣함과 감쇠 */
+  cableK: 7000,
+  cableC: 70,
+  /** 흔들림이 잦아드는 정도 (공기저항 + 줄 마찰), N·s/m */
+  swingDamp: 0.75,
+  tiltDamp: 0.014,
+  yawK: 0.05,
+  yawC: 0.008,
+  headMass: 0.85,
+  fingerMass: 0.07,
+  /** 발의 벌림각: 벌렸을 때 / 끝까지 오므렸을 때 */
+  openAngle: 0.78,
+  closedAngle: -0.06,
+  fingerCount: 3,
+  fingerFriction: 0.74,
+} as const;
+
+/** 집게 힘 (발 하나의 관절 토크 한도). 실제 기계처럼 꼭대기에서 힘이 풀리는 구간이 있고, 화면 게이지로 그대로 보여준다. */
+export const GRIP = {
+  close: 0.5,
+  lift: 0.36,
+  /** 꼭대기에 '턱' 닿은 뒤부터 배출구까지 */
+  carry: 0.22,
+  open: 0.5,
+} as const;
+
+/** 단계별 시간 (초) */
+export const TIMING = {
+  aim: 30,
+  close: 0.55,
+  holdBeforeLift: 0.25,
+  topPause: 0.35,
+  settleOverChute: 0.45,
+  release: 0.5,
+  judge: 2.2,
+  maxLower: 3.5,
+} as const;
+
+export const DOLL_PHYSICS = {
+  count: 24,
+  friction: 0.85,
+  linearDamping: 0.25,
+  angularDamping: 0.9,
+  restDamping: 6,
+  extraInertia: 2e-5,
+  maxSpeed: 3.5,
+} as const;
+
+export const ECONOMY = {
+  startCoins: 10,
+  costPerPlay: 1,
+  maxCoins: 99,
+  /** 코인이 이보다 적으면 시간이 지나며 1개씩 찬다 */
+  refillBelow: 5,
+  refillSeconds: 60,
+  /** 하루 한 번 무료 코인 */
+  dailyBonus: 5,
+  /** 이미 가진 인형을 또 뽑으면 돌려주는 코인 */
+  duplicateRefund: { common: 1, rare: 2, legend: 5 },
+} as const;
+
+/** 목표 성공률 (자동 시뮬레이션으로 맞춘다) */
+export const TARGET = { novice: [0.15, 0.35], aimed: [0.5, 0.75] } as const;
+
+export type Rarity = 'common' | 'rare' | 'legend';
+export type V3 = readonly [number, number, number];
+/** 캡슐. a와 b가 같으면 공. 좌표는 인형 기준(서 있는 자세, 원점 = 몸통 가운데, 정면 +Z). */
+export interface Capsule { a: V3; b: V3; r: number }
+export interface PartSpec {
+  id: string;
+  /** 화면에 보여줄 부위 이름 */
+  label: string;
+  /** 부모 부위 id. 몸통은 null */
+  parent: string | null;
+  /** 관절 위치 (인형 기준) */
+  joint: V3;
+  mass: number;
+  /** 관절이 제자리로 돌아가려는 힘 (N·m/rad). 작을수록 흐느적거린다 */
+  stiff: number;
+  shapes: Capsule[];
+}
+export interface DollSpec {
+  id: string;
+  name: string;
+  rarity: Rarity;
+  blurb: string;
+  /** 집기 요령 (도감에 표시) */
+  tip: string;
+  /** 색: 주 / 배·안쪽 / 포인트 */
+  colors: { main: string; belly: string; accent: string };
+  parts: PartSpec[];
+}
+
+const cap = (a: V3, b: V3, r: number): Capsule => ({ a, b, r });
+const ball = (c: V3, r: number): Capsule => ({ a: c, b: c, r });
+const mx = (v: V3): V3 => [-v[0], v[1], v[2]];
+/** 왼쪽(+X 쪽)을 적으면 오른쪽까지 만든다. 인형이 정면을 보므로 +X가 인형의 왼쪽이다. */
+function pair(id: string, label: string, parent: string, joint: V3, mass: number, stiff: number, shapes: Capsule[]): PartSpec[] {
+  return [
+    { id: id + 'L', label: '왼쪽 ' + label, parent, joint, mass, stiff, shapes },
+    { id: id + 'R', label: '오른쪽 ' + label, parent, joint: mx(joint), mass, stiff, shapes: shapes.map((s) => cap(mx(s.a), mx(s.b), s.r)) },
+  ];
+}
+const torso = (mass: number, shapes: Capsule[], label = '몸통'): PartSpec => ({ id: 'torso', label, parent: null, joint: [0, 0, 0], mass, stiff: 0, shapes });
+const head = (joint: V3, mass: number, shapes: Capsule[], stiff = 0.12): PartSpec => ({ id: 'head', label: '머리', parent: 'torso', joint, mass, stiff, shapes });
+
+export const DOLLS: DollSpec[] = [
+  {
+    id: 'bear', name: '몽글곰', rarity: 'common', blurb: '누구든 안아 주는 기본형 곰. 배가 제일 말랑하다.',
+    tip: '목 아래 겨드랑이를 감싸면 안정적이에요.',
+    colors: { main: '#B9794C', belly: '#F0D3AE', accent: '#6B3F2A' },
+    parts: [
+      torso(0.1, [cap([0, -0.016, 0], [0, 0.016, 0], 0.046)]),
+      head([0, 0.052, 0], 0.07, [cap([-0.01, 0.094, 0.004], [0.01, 0.094, 0.004], 0.047), ball([0.042, 0.134, 0], 0.019), ball([-0.042, 0.134, 0], 0.019)]),
+      ...pair('arm', '팔', 'torso', [0.04, 0.03, 0.006], 0.016, 0.02, [cap([0.052, 0.024, 0.008], [0.08, -0.012, 0.018], 0.019)]),
+      ...pair('leg', '다리', 'torso', [0.028, -0.044, 0.016], 0.02, 0.03, [cap([0.032, -0.05, 0.026], [0.042, -0.054, 0.066], 0.022)]),
+    ],
+  },
+  {
+    id: 'bunny', name: '늘어진 토끼', rarity: 'common', blurb: '귀가 몸보다 길다. 본인은 자랑스러워한다.',
+    tip: '귀만 잡으면 대롱대롱 매달려서 잘 빠져요.',
+    colors: { main: '#F3E6E4', belly: '#FFFFFF', accent: '#F2A0AE' },
+    parts: [
+      torso(0.085, [cap([0, -0.018, 0], [0, 0.012, 0], 0.041)]),
+      head([0, 0.046, 0], 0.06, [cap([-0.009, 0.084, 0.004], [0.009, 0.084, 0.004], 0.042)]),
+      ...pair('ear', '귀', 'head', [0.02, 0.121, 0], 0.012, 0.014, [cap([0.024, 0.138, 0], [0.04, 0.208, -0.004], 0.0155)]),
+      ...pair('arm', '팔', 'torso', [0.036, 0.024, 0.006], 0.012, 0.016, [cap([0.046, 0.018, 0.008], [0.066, -0.016, 0.018], 0.016)]),
+      ...pair('leg', '다리', 'torso', [0.024, -0.044, 0.012], 0.016, 0.025, [cap([0.028, -0.05, 0.022], [0.034, -0.054, 0.07], 0.019)]),
+    ],
+  },
+  {
+    id: 'penguin', name: '뒤뚱펭', rarity: 'common', blurb: '물고기보다 군고구마를 좋아하는 펭귄.',
+    tip: '둥근 몸이라 한가운데를 잡아야 해요.',
+    colors: { main: '#3B4F7A', belly: '#FBF4E6', accent: '#F6A13A' },
+    parts: [
+      torso(0.15, [cap([0, -0.028, 0], [0, 0.044, 0], 0.053), ball([0, -0.03, 0.004], 0.057)]),
+      ...pair('wing', '날개', 'torso', [0.05, 0.03, 0], 0.012, 0.018, [cap([0.064, 0.016, 0], [0.082, -0.032, 0.004], 0.0135)]),
+      ...pair('foot', '발', 'torso', [0.024, -0.084, 0.018], 0.01, 0.03, [cap([0.026, -0.089, 0.026], [0.032, -0.09, 0.048], 0.015)]),
+    ],
+  },
+  {
+    id: 'frog', name: '납작개굴', rarity: 'common', blurb: '비 오는 날에만 눈을 반쯤 뜬다.',
+    tip: '납작해서 발이 밑으로 들어가기 쉬워요.',
+    colors: { main: '#7DBB62', belly: '#E9F2B8', accent: '#F08A7B' },
+    parts: [
+      torso(0.13, [cap([-0.026, -0.006, 0], [0.026, -0.006, 0], 0.046), cap([-0.02, 0.022, 0.006], [0.02, 0.022, 0.006], 0.044), ball([0.032, 0.07, 0.01], 0.021), ball([-0.032, 0.07, 0.01], 0.021)]),
+      ...pair('arm', '앞다리', 'torso', [0.054, -0.016, 0.02], 0.012, 0.016, [cap([0.066, -0.024, 0.026], [0.08, -0.046, 0.04], 0.0145)]),
+      ...pair('leg', '뒷다리', 'torso', [0.05, -0.034, -0.006], 0.018, 0.02, [cap([0.07, -0.036, -0.012], [0.104, -0.046, 0.012], 0.0165)]),
+    ],
+  },
+  {
+    id: 'loafcat', name: '식빵냥', rarity: 'common', blurb: '하루 스무 시간 구워지는 중.',
+    tip: '길쭉하니 허리 가운데, 무게중심을 노리세요.',
+    colors: { main: '#EBA35B', belly: '#FFF1DA', accent: '#B5652B' },
+    parts: [
+      torso(0.11, [cap([0, 0, -0.05], [0, 0, 0.024], 0.047), cap([-0.014, -0.008, -0.04], [0.014, -0.008, -0.04], 0.044)]),
+      head([0, 0.026, 0.054], 0.055, [cap([-0.011, 0.044, 0.08], [0.011, 0.044, 0.08], 0.04), ball([0.03, 0.082, 0.078], 0.013), ball([-0.03, 0.082, 0.078], 0.013)]),
+      { id: 'tail', label: '꼬리', parent: 'torso', joint: [0, 0.014, -0.096], mass: 0.014, stiff: 0.016, shapes: [cap([0, 0.026, -0.112], [0.02, 0.084, -0.124], 0.0135)] },
+    ],
+  },
+  {
+    id: 'octopus', name: '말랑문어', rarity: 'rare', blurb: '다리가 여섯 개뿐이라 자기는 문어가 아니라고 한다.',
+    tip: '둥근 머리는 미끄러워요. 다리 위쪽을 움켜쥐세요.',
+    colors: { main: '#E8657A', belly: '#FFC9C4', accent: '#8E2F52' },
+    parts: [
+      torso(0.11, [cap([0, 0.012, 0], [0, 0.036, 0], 0.056)], '머리'),
+      ...[0, 1, 2, 3, 4, 5].map((i): PartSpec => {
+        const t = (i / 6) * Math.PI * 2 + Math.PI / 6, c = Math.cos(t), s = Math.sin(t);
+        return { id: 'leg' + i, label: '다리', parent: 'torso', joint: [c * 0.034, -0.034, s * 0.034], mass: 0.012, stiff: 0.012, shapes: [cap([c * 0.046, -0.046, s * 0.046], [c * 0.09, -0.062, s * 0.09], 0.0155)] };
+      }),
+    ],
+  },
+  {
+    id: 'elephant', name: '코코끼리', rarity: 'rare', blurb: '코로 하는 악수에 자신이 있다.',
+    tip: '머리가 무거워요. 목덜미를 감싸면 덜 기울어요.',
+    colors: { main: '#8FA6C4', belly: '#DCE6F2', accent: '#F3B6C2' },
+    parts: [
+      torso(0.11, [cap([0, -0.016, -0.004], [0, 0.012, -0.004], 0.048)]),
+      head([0, 0.046, 0.004], 0.085, [cap([-0.008, 0.088, 0.008], [0.008, 0.088, 0.008], 0.045), cap([0.058, 0.094, -0.006], [0.07, 0.08, -0.008], 0.026), cap([-0.058, 0.094, -0.006], [-0.07, 0.08, -0.008], 0.026)]),
+      { id: 'trunk', label: '코', parent: 'head', joint: [0, 0.074, 0.05], mass: 0.014, stiff: 0.016, shapes: [cap([0, 0.064, 0.064], [0, 0.022, 0.084], 0.0145)] },
+      ...pair('arm', '앞발', 'torso', [0.04, 0.016, 0.008], 0.014, 0.02, [cap([0.052, 0.008, 0.012], [0.072, -0.022, 0.022], 0.018)]),
+      ...pair('leg', '뒷발', 'torso', [0.028, -0.046, 0.014], 0.02, 0.03, [cap([0.034, -0.05, 0.026], [0.04, -0.052, 0.058], 0.023)]),
+    ],
+  },
+  {
+    id: 'whale', name: '둥실고래', rarity: 'rare', blurb: '바다보다 이불 속이 좋다.',
+    tip: '크고 무거워요. 몸통 한가운데가 아니면 기울어 빠져요.',
+    colors: { main: '#4FA3B8', belly: '#EAF7F3', accent: '#2C6C86' },
+    parts: [
+      torso(0.2, [cap([0, 0, -0.018], [0, 0, 0.036], 0.058), cap([0, 0.002, -0.06], [0, 0, 0], 0.044)]),
+      { id: 'tail', label: '꼬리', parent: 'torso', joint: [0, 0.008, -0.1], mass: 0.028, stiff: 0.04, shapes: [cap([0, 0.016, -0.112], [0, 0.034, -0.142], 0.018), cap([-0.034, 0.042, -0.158], [0.034, 0.042, -0.158], 0.014)] },
+      ...pair('fin', '지느러미', 'torso', [0.052, -0.018, 0.012], 0.012, 0.02, [cap([0.066, -0.026, 0.01], [0.094, -0.04, -0.008], 0.0125)]),
+    ],
+  },
+  {
+    id: 'dino', name: '꼬마룡', rarity: 'rare', blurb: '불 대신 따뜻한 입김을 뿜는다.',
+    tip: '꼬리 쪽으로 무게가 쏠려요. 조금 뒤를 노리세요.',
+    colors: { main: '#57A88B', belly: '#F6E6A8', accent: '#E9794B' },
+    parts: [
+      torso(0.115, [cap([0, -0.022, -0.004], [0, 0.018, 0], 0.047)]),
+      head([0, 0.052, 0.002], 0.07, [cap([0, 0.092, -0.004], [0, 0.086, 0.034], 0.038)]),
+      { id: 'tail', label: '꼬리', parent: 'torso', joint: [0, -0.03, -0.046], mass: 0.035, stiff: 0.04, shapes: [cap([0, -0.036, -0.064], [0, -0.046, -0.092], 0.026), cap([0, -0.046, -0.092], [0, -0.04, -0.138], 0.015)] },
+      ...pair('arm', '앞발', 'torso', [0.038, 0.022, 0.014], 0.009, 0.02, [cap([0.048, 0.016, 0.022], [0.058, 0.002, 0.04], 0.0135)]),
+      ...pair('leg', '뒷발', 'torso', [0.03, -0.046, 0.01], 0.022, 0.03, [cap([0.036, -0.054, 0.016], [0.042, -0.058, 0.05], 0.023)]),
+    ],
+  },
+  {
+    id: 'star', name: '꼬마 별똥이', rarity: 'legend', blurb: '소원을 빌기도 전에 들켜 버린 별.',
+    tip: '작고 납작해서 발끝으로 두 팔 사이를 걸어야 해요.',
+    colors: { main: '#F7C948', belly: '#FFF0B5', accent: '#EE7B5A' },
+    parts: [
+      torso(0.085, [cap([-0.012, 0, 0], [0.012, 0, 0], 0.036), ball([0, 0.012, 0], 0.036)]),
+      { id: 'top', label: '꼭지', parent: 'torso', joint: [0, 0.036, 0], mass: 0.012, stiff: 0.04, shapes: [cap([0, 0.05, 0], [0, 0.084, 0], 0.0165)] },
+      ...pair('arm', '팔', 'torso', [0.034, 0.014, 0], 0.012, 0.035, [cap([0.05, 0.019, 0], [0.08, 0.028, 0], 0.0165)]),
+      ...pair('leg', '다리', 'torso', [0.022, -0.028, 0], 0.012, 0.035, [cap([0.032, -0.042, 0], [0.05, -0.068, 0], 0.0165)]),
+    ],
+  },
+];
+
+/** 기계에 채울 때의 비율 (희귀도별 가중치) */
+export const RARITY_WEIGHT: Record<Rarity, number> = { common: 6, rare: 3, legend: 1.2 };
