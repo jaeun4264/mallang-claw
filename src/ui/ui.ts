@@ -3,6 +3,8 @@ import './ui.css';
 import { COLLECTIBLES, COTTON, DOLLS, ECONOMY, LIGHTS, MACHINES, MACHINE_KINDS } from '../config/balance.ts';
 import type { MachineKind, OrderSpec } from '../config/balance.ts';
 import { activeLight, orderSpec, stamps } from '../core/progress.ts';
+import { h, icon } from './dom.ts';
+import { mountBoard } from './board.ts';
 import type { GameApi, GameEvent, MissStage, Phase, SaveData, ViewMode } from '../core/types.ts';
 
 const SVG = {
@@ -26,18 +28,6 @@ const JOY_KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
 };
 
-type Child = Node | string | null | undefined | false;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  for (const k of kids) if (k) el.append(k);
-  return el;
-}
-function icon(svg: string): HTMLSpanElement {
-  const s = h('span', { class: 'ico' });
-  s.innerHTML = svg; // 코드 안의 고정 문자열만 넣는다
-  return s;
-}
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const today = () => {
   const d = new Date();
@@ -164,7 +154,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
   const joy = h('div', { class: 'joy', 'aria-label': '이동 조이스틱', role: 'application' }, h('i', { class: 'joy-ring' }), knob);
   const domeLbl = h('span', { class: 'dome-lbl' }, '코인 넣기');
   const dome = h('button', { class: 'dome', type: 'button', 'data-drop': '1' }, h('i', { class: 'dome-shine' }), domeLbl);
-  const keyHint = h('p', { class: 'keyhint' }, '방향키 이동 · 스페이스 코인 넣기, 내리기 · O 주문 · M 기계 · Q·E 좌우 보기 · C 시점 · L 레이저');
+  const keyHint = h('p', { class: 'keyhint' }, `방향키 이동 · 스페이스 코인 넣기, 내리기 · O 주문 · ${api.board ? 'R 순위 · ' : ''}M 기계 · Q·E 좌우 보기 · C 시점 · L 레이저`);
   const controls = h('div', { class: 'controls' }, joy, h('div', { class: 'dome-wrap' }, dome));
 
   // ── 손님 주문과 솜 ──
@@ -179,6 +169,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
   const quest = h('section', { class: 'quest', 'aria-label': '손님 주문' }, h('div', { class: 'quest-h' }, '손님 주문'), pnl.rows, pnl.note, cottonBtn);
   const chipBar = bar();
   const questChip = h('button', { class: 'quest-chip', type: 'button' }, h('span', { class: 'qc-top' }, icon(SVG.cotton), chipBar.el), h('span', { class: 'qc-lbl' }, '주문'));
+  const chips = h('div', { class: 'chips' }, questChip);
   const ordClose = h('button', { class: 'btn btn-cream btn-x', type: 'button', 'aria-label': '닫기' }, icon(SVG.close));
   const ordDlg = h('dialog', { class: 'dlg ord', 'aria-labelledby': 'ui-ord-t' },
     h('div', { class: 'dlg-head' }, h('h2', { id: 'ui-ord-t' }, '손님 주문'), ordClose),
@@ -217,11 +208,15 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     sSound.row, sMusic.row, sHaptic.row, sReduce.row,
     h('div', { class: 'row row-btn' }, reshuffleBtn), reshuffleNote);
 
-  root.append(start, topLeft, topRight, status, gauge, noCoin, keyHint, controls, quest, questChip, dexDlg, setDlg, ordDlg);
+  root.append(start, topLeft, topRight, status, gauge, noCoin, keyHint, controls, quest, chips, dexDlg, setDlg, ordDlg);
+  const board = api.board && mountBoard({
+    root, board: api.board, start, startBtn, chips, sound, press, begin, open: openDlg,
+    canMenu: () => canMenu(), idle: () => phase === 'idle', started: () => started,
+  });
 
   // ── 상태 반영 ──
   const canMenu = () => started && phase === 'idle';
-  const dialogOpen = () => dexDlg.open || setDlg.open || ordDlg.open;
+  const dialogOpen = () => dexDlg.open || setDlg.open || ordDlg.open || !!board?.dialog.open;
   function sync() {
     root.dataset.started = String(started);
     root.dataset.phase = phase;
@@ -296,10 +291,12 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
       if ((e as MouseEvent).detail > 0 && !dialogOpen()) btn.blur(); // 마우스·터치 뒤 포커스가 남으면 스페이스가 또 눌린다
     });
   }
-  startBtn.addEventListener('click', () => {
+  function begin() {
     started = true; sound('tap'); sync();
-    startBtn.blur();
-  });
+    (document.activeElement as HTMLElement | null)?.blur();
+    board?.render();
+  }
+  startBtn.addEventListener('click', () => { board?.playAsGuest(); begin(); });
   press(viewBtn, cycleView);
   press(machineBtn, () => (canMenu() ? nextMachine() : showMenuBlocked()));
   press(laserBtn, toggleLaser);
@@ -445,6 +442,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     else if (e.code === 'KeyM' && canMenu()) nextMachine();
     else if (e.code === 'KeyB' && canMenu()) { openedByKey = true; openDex(); }
     else if (e.code === 'KeyO' && canMenu()) { openedByKey = true; openOrders(questChip); }
+    else if (e.code === 'KeyR' && board && canMenu()) { openedByKey = true; board.open(); }
   });
   addEventListener('keyup', (e) => {
     if (keys.delete(e.code)) pushInput();
@@ -464,7 +462,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
     d.showModal();
     sound('open');
   }
-  for (const d of [dexDlg, setDlg, ordDlg]) {
+  for (const d of [dexDlg, setDlg, ordDlg, ...(board ? [board.dialog] : [])]) {
     d.addEventListener('close', () => {
       sound('close');
       // B 키로 열었다면 포커스를 본문에 돌려 스페이스가 다시 게임 조작이 되게 한다. 버튼으로 열었다면 그 버튼으로
@@ -622,6 +620,7 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
         }
         if (ev.phase === 'release' || ev.phase === 'idle') holdGold(false);
         sync();
+        if (ev.phase === 'idle') board?.render();
         break;
       case 'lifted': lastLift = ev; holdGold(!!ev.gold); break;
       case 'dropped': lastDrop = ev; holdGold(false); break;
@@ -662,5 +661,5 @@ export function mountUI(root: HTMLElement, api: GameApi): void {
   root.dataset.result = 'hide';
   renderOrders();
   sync();
-  startBtn.focus({ preventScroll: true });
+  if (!board) startBtn.focus({ preventScroll: true });
 }

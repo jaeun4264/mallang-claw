@@ -1,6 +1,7 @@
 // 모듈 사이의 약속. 물리(claw)는 이벤트를 내고, UI와 소리는 듣기만 한다.
 import type { LightTheme, MachineKind } from '../config/balance.ts';
 import type { RoundReport } from './progress.ts';
+import type { Board } from './board.ts';
 
 export type Phase =
   | 'idle'      // 코인 대기
@@ -85,6 +86,8 @@ export type ViewMode = 'front' | 'left' | 'right' | 'top';
 
 /** main.ts가 UI에 넘기는 손잡이. UI는 이것 말고 게임을 직접 건드리지 않는다. */
 export interface GameApi {
+  /** 빌보드. Firebase 설정이 없으면 null이고 UI는 관련 화면을 모두 숨긴다 */
+  board: Board | null;
   on(cb: (e: GameEvent) => void): () => void;
   /** 코인 1개를 쓰고 조준 시작. 코인이 없거나 idle이 아니면 false */
   startRound(): boolean;

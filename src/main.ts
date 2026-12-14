@@ -3,6 +3,8 @@ import { CHEER, CLAW, COLLECTIBLES, TENSION } from './config/balance.ts';
 import type { MachineKind } from './config/balance.ts';
 import { Stage } from './core/stage.ts';
 import { Store } from './core/store.ts';
+import { Board } from './core/board.ts';
+import { FIREBASE } from './config/firebase.ts';
 import { activeLight } from './core/progress.ts';
 import type { GameApi, GameEvent, RoundFacts } from './core/types.ts';
 import { loadBigAssets, loadDollAssets } from './models/dollMesh.ts';
@@ -19,6 +21,10 @@ async function boot() {
   const [plush] = await Promise.all([loadDollAssets((d, n) => { bar.style.transform = `scaleX(${(d / n) * 0.8})`; }), initPhysics()]);
   const newSeed = () => (params.has('seed') ? Number(params.get('seed')) : crypto.getRandomValues(new Uint32Array(1))[0]);
   const store = new Store(), audio = createAudio();
+  // 개발 모드에서 ?emu를 붙이면 이 PC의 Firebase 에뮬레이터를 쓴다
+  const emulator = import.meta.env.DEV && params.has('emu');
+  const fire = emulator ? { apiKey: 'demo', authDomain: 'demo-malang.firebaseapp.com', projectId: 'demo-malang', appId: 'demo' } : FIREBASE;
+  const board = fire && new Board(Object.values(store.data.collection).reduce((a, n) => a + n, 0), async () => (await import('./core/boardFirebase.ts')).createFirebase(fire, emulator));
   // 상자와 대형 모델은 합쳐서 30MB쯤이라 그 기계로 갈 때 받는다
   const assets: Partial<Record<MachineKind, Map<string, DollAsset>>> = { plush };
   const loadingKit = new Map<MachineKind, Promise<void>>();
@@ -51,6 +57,7 @@ async function boot() {
   applySettings();
 
   const api: GameApi = {
+    board,
     on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
     startRound() { if (sim.phase !== 'idle' || !store.spend()) return false; sim.start(); return true; },
     // 코인 넣기를 연타했을 때 그 자리에서 바로 내려가지 않게 한다
@@ -106,8 +113,9 @@ async function boot() {
     if (e.type === 'phase' && e.phase === 'aim') { facts = { lifts: [], carried: false }; cheered = wins = 0; stage.confetti.fade(); }
     if (e.type === 'phase' && e.phase === 'return') facts.carried = sim.carrying() !== null;
     if (e.type === 'lifted') facts.lifts.push({ doll: e.doll, part: e.part });
-    if (e.type === 'won') { wins++; cheer(e.doll, !!e.gold); store.win(e.doll, e.gold, sim.kind); }
+    if (e.type === 'won') { wins++; cheer(e.doll, !!e.gold); store.win(e.doll, e.gold, sim.kind); board?.win(); }
     const end = e.type === 'roundEnd' ? store.finish({ machine: sim.kind, won: e.won, miss: e.miss, ...facts }) : null;
+    if (end) board?.flush();
     if (e.type === 'topBump') { stage.bump(0.012); buzz(18); }
     if (e.type === 'touch') { stage.bump(0.004); buzz(10); }
     if (e.type === 'thud') stage.bump(0.006 * e.strength);

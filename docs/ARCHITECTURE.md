@@ -10,6 +10,17 @@ config/balance.ts ─→ claw/sim.ts (물리, 화면 모름) ─events→ main.t
 - 물리는 1/60초 고정, 화면은 보간
 - 솜, 금색, 주문, 도장 규칙은 `src/core/progress.ts`(순수 함수)에만 있다. 저장소, 서버 검사, UI가 함께 쓴다. `cheer`와 `progress` 이벤트는 물리가 아니라 `main.ts`가 낸다
 
+## 빌보드
+```
+main.ts ─won→ core/board.ts (로그인, 올리기, 순위) ─BoardRemote→ core/boardFirebase.ts → Firestore players/{uid}
+                 └→ core/ledger.ts (안 올린 개수, localStorage 'malang.board')      ↑ firestore.rules가 검사
+ui/board.ts ←view()─┘
+```
+- `src/config/firebase.ts`가 null이면 `GameApi.board`가 null이고 화면에 아무것도 안 나온다
+- 개수는 `collection`과 비교해 다시 세지 않는다. 장부에 쌓고, 묶음 이름(`acks`)으로 두 번 더하기를 막는다
+- Firebase SDK는 동적 import라 첫 화면을 늦추지 않는다
+- 규칙 검사: 에뮬레이터를 켜고 `node tools/rules-check.ts`. 화면 검사: 개발 서버 주소에 `?emu`
+
 ## 각 모듈이 내보낼 것
 | 파일 | 내보내기 |
 |---|---|

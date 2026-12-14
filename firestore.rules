@@ -1,0 +1,44 @@
+rules_version = '2';
+// 숫자와 금지어는 src/config/balance.ts의 BOARD와 같아야 한다 (tests/board.test.ts가 비교한다)
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /players/{uid} {
+      function mine() { return request.auth != null && request.auth.uid == uid; }
+      function google() { return request.auth.token.firebase.sign_in_provider == 'google.com'; }
+      function okName(n) {
+        return n is string && n.matches('^[가-힣A-Za-z0-9]{2,10}$')
+          && !n.lower().matches('.*(씨발|시발|병신|개새끼|좆|보지|자지|섹스|창녀|느금마|니애미|fuck|shit|nigger|운영자|관리자|admin).*');
+      }
+      function okAcks(a) { return a is list && a.size() <= 5 && a.join('').size() <= 80; }
+      function seconds(from) { return (request.time.toMillis() - from.toMillis()) / 1000; }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function adds() {
+        let more = request.resource.data.total - resource.data.total;
+        let sec = seconds(resource.data.at);
+        return changed().hasOnly(['total', 'at', 'acks'])
+          && request.resource.data.total is int && request.resource.data.total <= 99999
+          && sec >= 10 && more >= 1 && more <= 300 && more <= 10 + sec / 10
+          && request.resource.data.at == request.time
+          && okAcks(request.resource.data.acks);
+      }
+      function renames() {
+        return changed().hasOnly(['name', 'nameAt'])
+          && okName(request.resource.data.name)
+          && request.resource.data.nameAt == request.time
+          && seconds(resource.data.nameAt) >= 600;
+      }
+
+      allow get: if true;
+      allow list: if request.query.limit <= 1000;
+      allow create: if mine() && google()
+        && request.resource.data.keys().hasOnly(['name', 'total', 'at', 'nameAt', 'acks'])
+        && request.resource.data.keys().hasAll(['name', 'total', 'at', 'nameAt', 'acks'])
+        && okName(request.resource.data.name)
+        && request.resource.data.total is int && request.resource.data.total >= 0 && request.resource.data.total <= 300
+        && request.resource.data.at == request.time && request.resource.data.nameAt == request.time
+        && okAcks(request.resource.data.acks);
+      allow update: if mine() && google() && (adds() || renames());
+      allow delete: if mine();
+    }
+  }
+}

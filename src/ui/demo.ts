@@ -69,6 +69,7 @@ function runDrop() {
 }
 
 const api: GameApi = {
+  board: null,
   on: (cb) => { subs.add(cb); return () => subs.delete(cb); },
   startRound() {
     if (phase !== 'idle' || save.coins < 1) return false;

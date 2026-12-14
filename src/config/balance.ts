@@ -421,3 +421,43 @@ export const CHEER = {
 
 /** 들고 있는 동안의 두근거림. 소리 간격 (초): 올라갈 때 / 옮기기 시작할 때 → 배출구 바로 앞 */
 export const TENSION = { liftBeat: 0.85, carryBeatFar: 0.62, carryBeatNear: 0.36, musicDuck: 0.4, duckSeconds: 0.25 } as const;
+
+// ───────────────────────── 빌보드 (규칙은 docs/GDD.md "빌보드")
+// "규칙" 표시가 있는 값은 firestore.rules에도 같은 숫자로 적는다. 한쪽만 바꾸면 정상 기록이 거절된다.
+export const BOARD = {
+  /** 구독하는 줄 수 / 넓은 화면 판에 보이는 줄 수 */
+  top: 10, panelRows: 5,
+  /** 내 순위를 세는 한도. 넘으면 "1000위 밖" (규칙: 목록 limit 최대) */
+  rankCap: 1000,
+  /** 별명 글자 수와 쓸 수 있는 글자 (규칙) */
+  nameMin: 2, nameMax: 10, namePattern: '^[가-힣A-Za-z0-9]{2,10}$',
+  /** 별명을 다시 바꿀 수 있을 때까지 (초, 규칙) */
+  nameGap: 600,
+  /** 별명에 들어 있으면 거절. 영문은 소문자로 바꿔 비교한다 (규칙) */
+  nameBlock: ['씨발', '시발', '병신', '개새끼', '좆', '보지', '자지', '섹스', '창녀', '느금마', '니애미', 'fuck', 'shit', 'nigger', '운영자', '관리자', 'admin'],
+  /** 미리 넣어 주는 별명 = 앞 + 뒤 + 두 자리 수 */
+  nameFront: ['졸린', '말랑', '포근', '수줍은', '배고픈', '느긋한', '씩씩한', '동그란'],
+  nameBack: ['곰', '토끼', '펭귄', '고래', '개구리', '코끼리', '고양이', '별똥'],
+  /** 첫 문서의 개수와 한 번에 올리는 개수의 최대 (규칙) */
+  stepMax: 300,
+  /** 한 번에 올릴 수 있는 양 = burst + 지난 초 / secondsPerDoll (규칙) */
+  burst: 10, secondsPerDoll: 10,
+  /** 올리는 간격 (초): 규칙이 막는 최소 / 게임이 실제로 지키는 값 */
+  ruleGap: 10, sendGap: 20,
+  /** 지난 시간을 이만큼 깎아 계산한다. 기기 시계가 빠를 때를 위한 여유 (초) */
+  clockSlack: 5,
+  /** 총수의 최대 (규칙) */
+  totalMax: 99999,
+  /** 문서에 남기는 최근 묶음 이름 수, 이름 길이, 이어 붙인 길이 최대 (acksMax와 acksChars는 규칙) */
+  acksMax: 5, ackLength: 12, acksChars: 80,
+  /** 실패 뒤 다시 보내기 (초): 처음 → 두 배씩 → 최대, 무료 한도를 넘었을 때 */
+  retryFirst: 30, retryMax: 600, retryQuota: 1800,
+  /** 10위 밖일 때 내 순위를 다시 묻는 최소 간격 (초) */
+  rankGap: 60,
+  /** 구독 끊기 (초): 탭이 가려진 뒤 / 입력이 없을 때 */
+  hiddenStop: 30, idleStop: 180,
+  /** 목록을 이만큼 기다려도 안 오면 끊김으로 보인다 (초) */
+  loadTimeout: 8,
+  /** 연출 (초): 줄이 미끄러짐 / 내 순위가 올랐을 때 색 / "▲2" 표시 */
+  slide: 0.3, flash: 0.6, riseShown: 4,
+} as const;
