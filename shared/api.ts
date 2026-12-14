@@ -1,6 +1,6 @@
 // 서버와 화면이 같이 쓰는 API 타입과 저장 검사. node 전용 모듈을 import하지 않는다.
 import type { SaveData } from '../src/core/types.ts';
-import { DOLLS, ECONOMY } from '../src/config/balance.ts';
+import { COLLECTIBLES, ECONOMY } from '../src/config/balance.ts';
 
 export interface HealthResponse { ok: true }
 export interface CreatePlayerResponse { id: string; token: string }
@@ -12,7 +12,7 @@ export type ApiErrorCode =
   | 'method_not_allowed' | 'too_large' | 'forbidden_host' | 'forbidden_origin' | 'too_many_players' | 'server_error';
 export interface ApiError { error: { code: ApiErrorCode; message: string } }
 
-const DOLL_IDS: ReadonlySet<string> = new Set(DOLLS.map((d) => d.id));
+const DOLL_IDS: ReadonlySet<string> = new Set(COLLECTIBLES.map((d) => d.id));
 const MAX_COUNT = 1_000_000;
 
 function int(v: unknown, min: number, max: number): v is number {

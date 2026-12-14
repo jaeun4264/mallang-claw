@@ -1,5 +1,5 @@
 // 저장: localStorage가 원본이고, 서버가 켜져 있으면 백업한다.
-import { DOLLS, ECONOMY } from '../config/balance.ts';
+import { COLLECTIBLES, ECONOMY, MACHINE_KINDS } from '../config/balance.ts';
 import { parseSave, repairSave } from '../../shared/api.ts';
 import type { SaveData, Settings } from './types.ts';
 
@@ -22,7 +22,7 @@ export class Store {
     if (!s && raw !== null) { write(KEY + '.bak', raw); s = repairSave(raw); }
     this.data = s ?? { version: 1, coins: ECONOMY.startCoins, refillAt: 0, bonusDay: '', collection: {}, plays: 0, wins: 0, streak: 0, bestStreak: 0 };
     const t = read(SET) as Partial<Settings> | null, n = (v: unknown, d: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
-    this.settings = { sound: n(t?.sound, 0.8), music: n(t?.music, 0.35), haptics: t?.haptics !== false, laser: t?.laser !== false, reducedMotion: typeof t?.reducedMotion === 'boolean' ? t.reducedMotion : matchMedia('(prefers-reduced-motion: reduce)').matches };
+    this.settings = { sound: n(t?.sound, 0.8), music: n(t?.music, 0.35), haptics: t?.haptics !== false, laser: t?.laser !== false, machine: MACHINE_KINDS.find((k) => k === t?.machine) ?? 'plush', reducedMotion: typeof t?.reducedMotion === 'boolean' ? t.reducedMotion : matchMedia('(prefers-reduced-motion: reduce)').matches };
     this.refill();
     setInterval(() => this.refill(), 1000);
     // 다른 탭에서 바뀐 내용을 따라간다
@@ -63,7 +63,7 @@ export class Store {
   /** 배출구로 떨어진 순간 바로 기록한다. 결과 화면 전에 창을 닫아도 남는다 */
   win(id: string) {
     this.sync();
-    const d = this.data, spec = DOLLS.find((x) => x.id === id)!, n = d.collection[id] ?? 0;
+    const d = this.data, spec = COLLECTIBLES.find((x) => x.id === id)!, n = d.collection[id] ?? 0;
     if (n > 0) d.coins = Math.min(ECONOMY.maxCoins, d.coins + ECONOMY.duplicateRefund[spec.rarity]);
     d.collection[id] = n + 1;
     this.changed();

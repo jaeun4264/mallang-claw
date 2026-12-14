@@ -4,8 +4,8 @@
 //  - 인형은 부위마다 따로 움직이는 래그돌이다. 잡힌 부위를 축으로 나머지가 매달린다.
 // 성공 확률을 미리 뽑거나 인형을 집게에 붙이는 코드는 없다.
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CLAW, DOLLS, DOLL_PHYSICS, GRIP, MACHINE, RARITY_WEIGHT, TIMING } from '../config/balance.ts';
-import type { DollSpec } from '../config/balance.ts';
+import { CLAW, DOLL_PHYSICS, MACHINE, MACHINES, RARITY_WEIGHT, TIMING } from '../config/balance.ts';
+import type { DollSpec, MachineConfig, MachineKind } from '../config/balance.ts';
 import { makeRng } from '../core/rng.ts';
 import type { Rng } from '../core/rng.ts';
 import type { GameEvent, MissStage, Phase } from '../core/types.ts';
@@ -61,7 +61,7 @@ export class ClawSim {
   private owner = new Map<number, { doll: Doll; part: number }>();
   private events: GameEvent[] = [];
   private fingerTarget: number = CLAW.openAngle;
-  private torque: number = GRIP.open;
+  private torque = 0;
   private nextUid = 1;
   private moving = false;
   private liftV = 0;
@@ -82,7 +82,20 @@ export class ClawSim {
   private gripRel: Vec | null = null;
   private falling: { doll: Doll; vy: number } | null = null;
 
-  constructor(seed: number) {
+  /** 어느 기계인가: 인형 또는 인형 상자 */
+  readonly kind: MachineKind;
+  readonly cfg: MachineConfig;
+  /** 집게 길이 배율과, 거기서 나오는 무게·관성 배율 */
+  private readonly S: number; private readonly M: number;
+  private readonly cableY: number;
+  private get grip() { return this.cfg.grip; }
+
+  constructor(seed: number, kind: MachineKind = 'plush') {
+    this.kind = kind;
+    this.cfg = MACHINES[kind];
+    this.S = this.cfg.clawScale; this.M = this.cfg.clawMass;
+    this.cableY = CABLE_Y * this.S;
+    this.cable = this.cfg.cableMin;
     this.rng = makeRng(seed);
     this.build();
   }
@@ -99,7 +112,7 @@ export class ClawSim {
   }
 
   private buildMachine() {
-    const { halfW: W, halfD: D, ceilingY: H, chute: c, chuteWallH: wh, chuteWallT: wt, binY } = MACHINE;
+    const { halfW: W, halfD: D, ceilingY: H, chuteWallT: wt, binY } = MACHINE, { chute: c, chuteWallH: wh } = this.cfg;
     const T = 0.3; // 두꺼운 벽: 빠르게 부딪혀도 뚫지 못한다
     const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, friction = 0.7) =>
       this.world.createCollider(
@@ -124,28 +137,28 @@ export class ClawSim {
   }
 
   private buildClaw() {
-    const w = this.world;
+    const w = this.world, S = this.S, M = this.M;
     const home = this.home();
     this.carriage = { x: home.x, z: home.z, vx: 0, vz: 0 };
-    const y = MACHINE.railY - this.cable - CABLE_Y;
+    const y = MACHINE.railY - this.cable - this.cableY;
     const g = groups(G_CLAW, G_STATIC | G_DOLL);
     this.head = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(home.x, y, home.z).setCanSleep(false).setCcdEnabled(true).setAngularDamping(0.6));
-    w.createCollider(RAPIER.ColliderDesc.cylinder(0.034, 0.036).setMass(CLAW.headMass).setFriction(0.3).setCollisionGroups(g), this.head);
+    w.createCollider(RAPIER.ColliderDesc.cylinder(0.034 * S, 0.036 * S).setMass(CLAW.headMass * M).setFriction(0.3).setCollisionGroups(g), this.head);
     for (let i = 0; i < CLAW.fingerCount; i++) {
       const a = this.fingerYaw(i), q = qAxisY(a);
-      const h = rotate(q, { x: HINGE_R, y: HINGE_Y, z: 0 });
+      const h = rotate(q, { x: HINGE_R * S, y: HINGE_Y * S, z: 0 });
       const f = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(home.x + h.x, y + h.y, home.z + h.z).setRotation(q).setCanSleep(false).setCcdEnabled(true));
       const n = FINGER_PATH.length - 1;
       for (let k = 0; k < n; k++) {
-        const [x0, y0] = FINGER_PATH[k], [x1, y1] = FINGER_PATH[k + 1];
+        const [x0, y0, x1, y1] = [...FINGER_PATH[k], ...FINGER_PATH[k + 1]].map((v) => v * S);
         const len = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(y1 - y0, x1 - x0);
         // 아래 두 마디는 넓적한 판, 위는 얇은 팔
-        const wide = k >= n - 2 ? FINGER_PAD.halfW : 0.007;
+        const wide = (k >= n - 2 ? FINGER_PAD.halfW : 0.007) * S;
         const col = w.createCollider(
-          RAPIER.ColliderDesc.roundCuboid(len / 2, 0.002, wide - 0.004, 0.004)
+          RAPIER.ColliderDesc.roundCuboid(len / 2, 0.002 * S, wide - 0.004 * S, 0.004 * S)
             .setTranslation((x0 + x1) / 2, (y0 + y1) / 2, 0)
             .setRotation({ x: 0, y: 0, z: Math.sin(ang / 2), w: Math.cos(ang / 2) })
-            .setMass(CLAW.fingerMass / n).setFriction(CLAW.fingerFriction).setCollisionGroups(g), f);
+            .setMass(CLAW.fingerMass * M / n).setFriction(CLAW.fingerFriction).setCollisionGroups(g), f);
         this.fingerCols.push(col);
       }
       const jd = RAPIER.JointData.revoluteWithAxes(h, { x: 0, y: 0, z: 0 }, rotate(q, { x: 0, y: 0, z: 1 }), { x: 0, y: 0, z: 1 });
@@ -156,33 +169,34 @@ export class ClawSim {
       this.fingers.push(f);
       this.hinges.push(j);
     }
-    this.setGrip(CLAW.openAngle, GRIP.open);
+    this.setGrip(CLAW.openAngle, this.grip.open);
   }
 
   fingerYaw(i: number) { return (i / CLAW.fingerCount) * Math.PI * 2 + Math.PI / 2; }
-  home() { const c = MACHINE.chute; return { x: (c.minX + c.maxX) / 2, z: (c.minZ + c.maxZ) / 2 }; }
+  home() { const c = this.cfg.chute; return { x: (c.minX + c.maxX) / 2, z: (c.minZ + c.maxZ) / 2 }; }
 
   private setGrip(target: number, torque: number) {
     this.fingerTarget = target;
     this.torque = torque;
+    const K = this.M * this.S ** 2;
     for (const j of this.hinges) {
-      j.configureMotorPosition(target, 6, 0.12);
+      j.configureMotorPosition(target, 6 * K, 0.12 * K);
       j.setMotorMaxForce(torque);
     }
   }
 
   /** 더미를 새로 쌓고 가라앉힌다 */
-  fill(count: number = DOLL_PHYSICS.count) {
+  fill(count: number = this.cfg.count) {
     for (const d of [...this.dolls]) this.removeDoll(d);
     const bag = this.makeBag(count);
     let i = 0;
     // 층층이 떨어뜨린다: 배출구를 피해 격자에 조금씩 어긋나게
-    const spots: [number, number][] = [[-0.33, -0.24], [-0.11, -0.24], [0.11, -0.24], [0.33, -0.24], [-0.3, -0.05], [-0.02, -0.02], [0.17, 0], [0.35, 0], [0.0, 0.24], [0.18, 0.24], [0.35, 0.24]];
+    const spots = [...this.cfg.spots];
     while (i < count) {
       for (let k = spots.length - 1; k > 0; k--) { const j = Math.floor(this.rng() * (k + 1)); [spots[k], spots[j]] = [spots[j], spots[k]]; }
       for (const [x, z] of spots) {
         if (i >= count) break;
-        this.addDoll(bag[i++], x + (this.rng() - 0.5) * 0.04, 0.2 + this.rng() * 0.05, z + (this.rng() - 0.5) * 0.04);
+        this.addDoll(bag[i++], x + (this.rng() - 0.5) * 0.04, this.cfg.dropY + this.rng() * 0.05, z + (this.rng() - 0.5) * 0.04);
       }
       for (let t = 0; t < 70; t++) this.physicsTick();
     }
@@ -195,21 +209,22 @@ export class ClawSim {
   private makeBag(n: number): DollSpec[] {
     const bag: DollSpec[] = [];
     // 종류마다 하나씩은 꼭 넣고 나머지는 가중치로
-    for (const d of DOLLS) if (bag.length < n) bag.push(d);
+    for (const d of this.cfg.specs) if (bag.length < n) bag.push(d);
     while (bag.length < n) bag.push(this.pickSpec());
     for (let k = bag.length - 1; k > 0; k--) { const j = Math.floor(this.rng() * (k + 1)); [bag[k], bag[j]] = [bag[j], bag[k]]; }
     return bag;
   }
   private pickSpec(): DollSpec {
-    let r = this.rng() * DOLLS.reduce((s, d) => s + RARITY_WEIGHT[d.rarity], 0);
-    for (const d of DOLLS) if ((r -= RARITY_WEIGHT[d.rarity]) <= 0) return d;
-    return DOLLS[0];
+    const all = this.cfg.specs;
+    let r = this.rng() * all.reduce((s, d) => s + RARITY_WEIGHT[d.rarity], 0);
+    for (const d of all) if ((r -= RARITY_WEIGHT[d.rarity]) <= 0) return d;
+    return all[0];
   }
 
   addDoll(spec: DollSpec, x: number, y: number, z: number, rot?: RAPIER.Rotation): Doll {
     const w = this.world;
     // 앞을 조금 더 많이 보게, 살짝 눕힌 자세로
-    const yaw = (this.rng() - 0.5) * Math.PI * 1.7, tilt = -0.2 - this.rng() * 1.1;
+    const yaw = (this.rng() - 0.5) * Math.PI * (spec.box ? 0.8 : 1.7), tilt = -0.2 - this.rng() * 1.1;
     const qy = qAxisY(yaw), qx = { x: Math.sin(tilt / 2), y: 0, z: 0, w: Math.cos(tilt / 2) };
     const q = rot ?? { x: qy.w * qx.x, y: qy.y * qx.w, z: -qy.y * qx.x, w: qy.w * qx.w };
     const doll: Doll = { uid: this.nextUid++, spec, bodies: [], state: 'in', wonAt: 0, rest: false };
@@ -219,6 +234,14 @@ export class ClawSim {
       const o = rotate(q, { x: p.joint[0], y: p.joint[1], z: p.joint[2] });
       const b = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x + o.x, y + o.y, z + o.z).setRotation(q)
         .setLinearDamping(DOLL_PHYSICS.linearDamping).setAngularDamping(DOLL_PHYSICS.angularDamping).setCcdEnabled(true));
+      if (spec.box) {
+        // 상자: 모서리를 살짝 둥글린 단단한 육면체 하나
+        const [hx, hy, hz] = spec.box.half, e = 0.003;
+        const c = w.createCollider(RAPIER.ColliderDesc.roundCuboid(hx - e, hy - e, hz - e, e)
+          .setMass(p.mass).setFriction(this.cfg.friction).setRestitution(0.05)
+          .setCollisionGroups(groups(G_DOLL, G_STATIC | G_DOLL | G_CLAW)), b);
+        this.owner.set(c.handle, { doll, part: pi });
+      }
       for (const s of p.shapes) {
         const a = { x: s.a[0] - p.joint[0], y: s.a[1] - p.joint[1], z: s.a[2] - p.joint[2] };
         const e = { x: s.b[0] - s.a[0], y: s.b[1] - s.a[1], z: s.b[2] - s.a[2] };
@@ -232,12 +255,13 @@ export class ClawSim {
           cd = RAPIER.ColliderDesc.capsule(len / 2, s.r).setRotation(r);
         }
         const c = w.createCollider(cd.setTranslation(a.x + e.x / 2, a.y + e.y / 2, a.z + e.z / 2)
-          .setMass(p.mass / p.shapes.length).setFriction(DOLL_PHYSICS.friction).setRestitution(0.02)
+          .setMass(p.mass / p.shapes.length).setFriction(this.cfg.friction).setRestitution(0.02)
           .setCollisionGroups(groups(G_DOLL, G_STATIC | G_DOLL | G_CLAW)), b);
         this.owner.set(c.handle, { doll, part: pi });
       }
       // 가벼운 팔다리는 관성이 너무 작으면 접촉마다 떨린다. 회전 관성만 조금 보탠다
-      b.setAdditionalMassProperties(1e-4, { x: 0, y: 0, z: 0 }, { x: DOLL_PHYSICS.extraInertia, y: DOLL_PHYSICS.extraInertia, z: DOLL_PHYSICS.extraInertia }, { x: 0, y: 0, z: 0, w: 1 }, false);
+      const inertia = DOLL_PHYSICS.extraInertia * (spec.big?.scale ?? 1) ** 4;
+      b.setAdditionalMassProperties(1e-4, { x: 0, y: 0, z: 0 }, { x: inertia, y: inertia, z: inertia }, { x: 0, y: 0, z: 0, w: 1 }, false);
       doll.bodies.push(b);
       if (p.parent !== null) {
         const ppi = index.get(p.parent)!, pp = spec.parts[ppi];
@@ -294,7 +318,7 @@ export class ClawSim {
   /** 실제로 들고 있는 인형. 닿기만 했으면 null */
   carrying() { return this.lifted ? this.held : null; }
   /** 집게 힘 0~1 (화면 게이지) */
-  gripLevel() { return this.fingerTarget === CLAW.openAngle ? 0 : this.torque / GRIP.close; }
+  gripLevel() { return this.fingerTarget === CLAW.openAngle ? 0 : this.torque / this.grip.close; }
   drain(): GameEvent[] { const e = this.events; this.events = []; return e; }
 
   private emit(e: GameEvent) { this.events.push(e); }
@@ -352,7 +376,7 @@ export class ClawSim {
 
   private applyCable() {
     const h = this.head, t = h.translation(), q = h.rotation(), v = h.linvel(), w = h.angvel(), c = this.carriage;
-    const r = rotate(q, { x: 0, y: CABLE_Y, z: 0 });
+    const r = rotate(q, { x: 0, y: this.cableY, z: 0 });
     const P = { x: t.x + r.x, y: t.y + r.y, z: t.z + r.z };
     const dx = c.x - P.x, dy = MACHINE.railY - P.y, dz = c.z - P.z;
     const d = Math.hypot(dx, dy, dz) || 1e-6, n = { x: dx / d, y: dy / d, z: dz / d };
@@ -362,14 +386,14 @@ export class ClawSim {
       const pv = { x: v.x + w.y * r.z - w.z * r.y, y: v.y + w.z * r.x - w.x * r.z, z: v.z + w.x * r.y - w.y * r.x };
       // 줄이 짧아지는 속도까지 포함한 감쇠
       const rate = (c.vx - pv.x) * n.x - pv.y * n.y + (c.vz - pv.z) * n.z - this.payout;
-      const f = Math.max(0, Math.min(90, CLAW.cableK * ext + CLAW.cableC * rate)) * DT;
+      const f = Math.max(0, Math.min(90 * this.M, (CLAW.cableK * ext + CLAW.cableC * rate) * this.M)) * DT;
       h.applyImpulseAtPoint({ x: n.x * f, y: n.y * f, z: n.z * f }, P, true);
     }
     // 흔들림 감쇠, 줄 꼬임이 되돌리는 힘
-    const sd = CLAW.swingDamp * DT;
+    const sd = CLAW.swingDamp * this.M * DT, I = this.M * this.S ** 2 * DT;
     h.applyImpulse({ x: (c.vx - v.x) * sd, y: 0, z: (c.vz - v.z) * sd }, true);
     const f = rotate(q, { x: 1, y: 0, z: 0 }), yaw = Math.atan2(-f.z, f.x);
-    h.applyTorqueImpulse({ x: -w.x * CLAW.tiltDamp * DT, y: (-yaw * CLAW.yawK - w.y * CLAW.yawC) * DT, z: -w.z * CLAW.tiltDamp * DT }, true);
+    h.applyTorqueImpulse({ x: -w.x * CLAW.tiltDamp * I, y: (-yaw * CLAW.yawK - w.y * CLAW.yawC) * I, z: -w.z * CLAW.tiltDamp * I }, true);
   }
   /** 줄 길이 변화 속도 (풀면 +) */
   private payout = 0;
@@ -389,14 +413,14 @@ export class ClawSim {
   private winch(v: number) {
     this.payout = v;
     const n = this.cable + v * TICK;
-    this.cable = Math.max(CLAW.cableMin, Math.min(CLAW.cableMax, n));
+    this.cable = Math.max(this.cfg.cableMin, Math.min(this.cfg.cableMax, n));
     if (n !== this.cable) this.payout = 0;
   }
 
   private control() {
     const c = this.carriage;
     this.payout = 0;
-    const mx = MACHINE.halfW - CLAW.wallMargin, mz = MACHINE.halfD - CLAW.wallMargin;
+    const mx = MACHINE.halfW - this.cfg.wallMargin, mz = MACHINE.halfD - this.cfg.wallMargin;
     switch (this.phase) {
       case 'idle': this.accelTo(0, 0, CLAW.moveAccel); break;
       case 'aim': {
@@ -419,9 +443,9 @@ export class ClawSim {
         if (!this.touched && this.phaseTime > 0.25 && this.slack > 0.004) { this.touched = true; this.emit({ type: 'touch', strength: Math.min(1, Math.abs(this.head.linvel().y) / CLAW.lowerSpeed) }); }
         // 줄이 느슨해지면(무언가에 얹혔으면) 멈춘다. 실제 기계의 줄 감지 스위치와 같다
         this.slackFor = this.phaseTime > 0.25 && this.slack > 0.003 ? this.slackFor + TICK : 0;
-        if (this.slack > 0.014 || this.slackFor > 0.07 || this.cable >= CLAW.cableMax || this.early || this.phaseTime > TIMING.maxLower) {
+        if (this.slack > 0.014 || this.slackFor > 0.07 || this.cable >= this.cfg.cableMax || this.early || this.phaseTime > TIMING.maxLower) {
           this.setPhase('close');
-          this.setGrip(CLAW.closedAngle, GRIP.close);
+          this.setGrip(CLAW.closedAngle, this.grip.close);
         }
         break;
       }
@@ -431,25 +455,25 @@ export class ClawSim {
       case 'lift': {
         this.liftV = Math.min(CLAW.liftSpeed, this.liftV + CLAW.liftAccel * TICK);
         this.winch(-this.liftV);
-        if (this.phaseTime > 0.35 && this.torque !== GRIP.lift) this.setGrip(CLAW.closedAngle, GRIP.lift);
-        if (this.cable <= CLAW.cableMin) {
+        if (this.phaseTime > 0.35 && this.torque !== this.grip.lift) this.setGrip(CLAW.closedAngle, this.grip.lift);
+        if (this.cable <= this.cfg.cableMin) {
           this.emit({ type: 'topBump' });
           // 멈춤쇠에 부딪히는 충격: 실제로 머리가 튄다
-          this.head.applyImpulse({ x: (this.rng() - 0.5) * 0.08, y: -0.18, z: (this.rng() - 0.5) * 0.08 }, true);
+          this.head.applyImpulse({ x: (this.rng() - 0.5) * 0.08 * this.M, y: -0.18 * this.M, z: (this.rng() - 0.5) * 0.08 * this.M }, true);
           this.setPhase('top');
         }
         break;
       }
       case 'top': {
         const t = Math.min(1, this.phaseTime / TIMING.topPause);
-        this.setGrip(CLAW.closedAngle, GRIP.lift + (GRIP.carry - GRIP.lift) * t);
+        this.setGrip(CLAW.closedAngle, this.grip.lift + (this.grip.carry - this.grip.lift) * t);
         if (t >= 1) this.setPhase('return');
         break;
       }
       case 'return': { const h = this.home(); if (this.moveToward(h.x, h.z, CLAW.returnSpeed)) this.setPhase('settle'); break; }
       case 'settle':
         this.accelTo(0, 0, CLAW.moveAccel);
-        if (this.phaseTime >= TIMING.settleOverChute) { this.setGrip(CLAW.openAngle, GRIP.open); this.setPhase('release'); }
+        if (this.phaseTime >= TIMING.settleOverChute) { this.setGrip(CLAW.openAngle, this.grip.open); this.setPhase('release'); }
         break;
       case 'release': if (this.phaseTime >= TIMING.release) this.setPhase('judge'); break;
       case 'judge': {
@@ -462,7 +486,7 @@ export class ClawSim {
 
   /** 배출구 위 공중에 아직 떨어지는 인형이 있나 */
   private overChute() {
-    const c = MACHINE.chute;
+    const c = this.cfg.chute;
     return this.dolls.some((d) => { const t = d.bodies[0].translation(); return d.state === 'in' && t.x < c.maxX && t.z > c.minZ && Math.abs(d.bodies[0].linvel().y) > 0.1; });
   }
 
@@ -470,7 +494,7 @@ export class ClawSim {
     for (const d of [...this.dolls]) if (d.state === 'won') this.removeDoll(d);
     this.rescue();
     // 뽑힌 만큼 채운다: 뒤쪽 위에서 떨어진다
-    for (let k = 0; this.dolls.length < DOLL_PHYSICS.count; k++) this.addDoll(this.pickSpec(), ((k % 3) - 0.5) * 0.28 + (this.rng() - 0.5) * 0.06, 0.55 + 0.2 * Math.min(1, Math.floor(k / 3)), -0.1 - this.rng() * 0.12);
+    for (let k = 0; this.dolls.length < this.cfg.count; k++) this.addDoll(this.pickSpec(), ((k % 3) - 0.5) * (this.kind === 'big' ? 0.16 : 0.28) + (this.rng() - 0.5) * 0.06, 0.55 + 0.2 * Math.min(1, Math.floor(k / 3)), -0.1 - this.rng() * 0.12);
     this.emit({ type: 'roundEnd', won: this.roundWon, miss: this.roundWon.length ? null : this.missStage, part: this.lastHeldPart });
     this.setPhase('idle');
   }
@@ -550,7 +574,7 @@ export class ClawSim {
       if (this.falling.vy < -0.5 && vy > this.falling.vy * 0.5) { this.emit({ type: 'thud', strength: Math.min(1, -this.falling.vy / 3) }); this.falling = null; }
       else this.falling.vy = Math.min(this.falling.vy, vy);
     }
-    const ch = MACHINE.chute;
+    const ch = this.cfg.chute;
     for (const d of this.dolls) {
       if (d.state !== 'in') continue;
       const t = d.bodies[0].translation();
@@ -576,12 +600,12 @@ export class ClawSim {
 
   /** 기계 밖으로 나갔거나, 배출구 턱에 걸쳤거나, 값이 깨진 인형을 되돌린다 */
   private rescue() {
-    const { halfW: W, halfD: D, ceilingY: H, chute: c } = MACHINE;
+    const { halfW: W, halfD: D, ceilingY: H } = MACHINE, c = this.cfg.chute;
     for (const d of [...this.dolls]) {
       if (d.state !== 'in') continue;
       const t = d.bodies[0].translation();
       const bad = !Number.isFinite(t.x + t.y + t.z) || Math.abs(t.x) > W + 0.02 || Math.abs(t.z) > D + 0.02 || t.y > H || t.y < -0.02;
-      const inChute = t.x < c.maxX - 0.02 && t.z > c.minZ + 0.02 && t.y < MACHINE.chuteWallH;
+      const inChute = t.x < c.maxX - 0.02 && t.z > c.minZ + 0.02 && t.y < this.cfg.chuteWallH;
       if (bad || (inChute && this.phase === 'idle')) {
         const spec = d.spec;
         this.removeDoll(d);

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MACHINE } from '../config/balance.ts';
+import type { MachineConfig } from '../config/balance.ts';
 import { CABLE_Y, FINGER_PAD, FINGER_PATH, HINGE_R, HINGE_Y } from '../claw/sim.ts';
 import { glbUrl } from './dollMesh.ts';
 import { dentUniforms } from './plush.ts';
@@ -39,6 +40,9 @@ export class ClawView {
   private trolley = new THREE.Group();
   private cable: THREE.Mesh;
   private static SEG = 18;
+  private k = 1;
+  /** 기계에 맞는 집게 크기 */
+  setMachine(cfg: MachineConfig) { this.k = cfg.clawScale; for (const g of [this.head, ...this.fingers]) g.scale.setScalar(this.k); }
 
   constructor() {
     const metal = steel(), dark = new THREE.MeshStandardMaterial({ color: '#39424d', metalness: 0.6, roughness: 0.45 }), red = new THREE.MeshStandardMaterial({ color: '#E4533D', roughness: 0.35, metalness: 0.1 });
@@ -89,7 +93,7 @@ export class ClawView {
   update(cx: number, cz: number, cableLen: number) {
     this.bridge.position.z = cz;
     this.trolley.position.set(cx, 0, cz);
-    const top = V1.set(cx, MACHINE.railY, cz), end = V2.set(0, CABLE_Y + 0.004, 0).applyQuaternion(this.head.quaternion).add(this.head.position);
+    const top = V1.set(cx, MACHINE.railY, cz), end = V2.set(0, (CABLE_Y + 0.004) * this.k, 0).applyQuaternion(this.head.quaternion).add(this.head.position);
     const d = top.distanceTo(end), slack = Math.max(0, cableLen - d - 0.004), sag = Math.sqrt(slack * Math.max(d, 0.05) * 0.4) * Math.min(1, slack / 0.02);
     const pos = this.cable.geometry.getAttribute('position') as THREE.BufferAttribute, nor = this.cable.geometry.getAttribute('normal') as THREE.BufferAttribute;
     for (let i = 0; i <= ClawView.SEG; i++) {
@@ -102,8 +106,8 @@ export class ClawView {
     this.fingers.forEach((f, i) => {
       for (let k = 0; k < 3; k++) {
         const a = FINGER_PATH[k + 1], b = FINGER_PATH[k + 2], j = i * 3 + k;
-        dentUniforms.uDentA.value[j].set(a[0], a[1], 0).applyQuaternion(f.quaternion).add(f.position);
-        dentUniforms.uDentB.value[j].set(b[0], b[1], 0).applyQuaternion(f.quaternion).add(f.position);
+        dentUniforms.uDentA.value[j].set(a[0] * this.k, a[1] * this.k, 0).applyQuaternion(f.quaternion).add(f.position);
+        dentUniforms.uDentB.value[j].set(b[0] * this.k, b[1] * this.k, 0).applyQuaternion(f.quaternion).add(f.position);
       }
     });
   }

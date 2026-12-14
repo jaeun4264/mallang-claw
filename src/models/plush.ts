@@ -10,16 +10,18 @@ export const dentUniforms = {
   uDentB: { value: Array.from({ length: DENTS }, () => new THREE.Vector3(0, 99, 0)) },
 };
 
-export function plushMaterial(paints: Paint[]): THREE.Material {
-  return plushify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), paints);
+export function plushMaterial(paints: Paint[], dent = true): THREE.Material {
+  return plushify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), paints, dent);
 }
 
 /** 어떤 표준 재질이든 천처럼 만든다. 지오메트리에 gloss 속성이 있어야 한다 (0 = 천) */
-export function plushify(m: THREE.MeshStandardMaterial, paints: Paint[] = []): THREE.Material {
+export function plushify(m: THREE.MeshStandardMaterial, paints: Paint[] = [], dent = true): THREE.Material {
   if (paints.length > MAX) throw new Error('칠은 10개까지');
   const pc = Array.from({ length: MAX }, (_, i) => new THREE.Vector3(...(paints[i]?.c ?? [0, 99, 0])));
   const pr = Array.from({ length: MAX }, (_, i) => new THREE.Vector3(...(paints[i]?.r ?? [1, 1, 1])));
   const pk = Array.from({ length: MAX }, (_, i) => { const c = new THREE.Color(paints[i]?.color ?? '#fff'); return new THREE.Vector4(c.r, c.g, c.b, paints[i]?.stitch ? 1 : 0); });
+  // 상자 속 인형은 집게에 눌리지 않는다. 셰이더가 다르므로 캐시 키도 나눈다
+  m.customProgramCacheKey = () => `plush-${dent}`;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, dentUniforms, { uPc: { value: pc }, uPr: { value: pr }, uPk: { value: pk } });
     s.vertexShader = s.vertexShader
@@ -28,7 +30,7 @@ export function plushify(m: THREE.MeshStandardMaterial, paints: Paint[] = []): T
         uniform vec3 uDentA[${DENTS}]; uniform vec3 uDentB[${DENTS}];`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position; vGloss = gloss; vDent = 0.0;')
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>
-        if (gloss < 0.0005) for (int i = 0; i < ${DENTS}; i++) {
+        if (${dent} && gloss < 0.0005) for (int i = 0; i < ${DENTS}; i++) {
           vec3 ab = uDentB[i] - uDentA[i], ap = transformed - uDentA[i];
           float t = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
           float d = length(ap - ab * t);

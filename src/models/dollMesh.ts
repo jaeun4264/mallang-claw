@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DOLLS } from '../config/balance.ts';
+import { BIG_DOLLS, DOLLS } from '../config/balance.ts';
 import type { Capsule, DollSpec } from '../config/balance.ts';
 import { LOOKS } from './looks.ts';
 import type { Look } from './looks.ts';
@@ -14,7 +14,10 @@ const FLUFF = 0.0035;
 const CELL = 0.0068;
 
 interface Prim { part: number; cap: Capsule; color: THREE.Color }
-export interface DollAsset { spec: DollSpec; layers: { geo: THREE.BufferGeometry; mat: THREE.Material }[]; restInv: THREE.Matrix4[] }
+/** 휘지 않는 조각 (상자). inv는 몸체 기준 자리 */
+export interface RigidLayer { geo: THREE.BufferGeometry; mat: THREE.Material; inv: THREE.Matrix4; shadow: boolean }
+/** boxMat: 상자 안에 담을 때 쓰는 재질. restInv는 대형 인형도 기본 크기 기준이고, 뼈를 키워 맞춘다 */
+export interface DollAsset { spec: DollSpec; layers: { geo: THREE.BufferGeometry; mat: THREE.Material; boxMat: THREE.Material }[]; restInv: THREE.Matrix4[]; rigid?: RigidLayer[] }
 
 function capDist(c: Capsule, x: number, y: number, z: number): number {
   const ax = x - c.a[0], ay = y - c.a[1], az = z - c.a[2], bx = c.b[0] - c.a[0], by = c.b[1] - c.a[1], bz = c.b[2] - c.a[2];
@@ -103,7 +106,7 @@ function buildProcedural(spec: DollSpec): DollAsset {
   }
   const body = geo(pos, nor, col, si, sw, gloss, ind);
   const merged = mergeGeometries([body, ...features(spec, look, sdf)])!;
-  return { spec, layers: [{ geo: merged, mat: plushMaterial(look.paints) }], restInv: restInverse(spec) };
+  return { spec, layers: [{ geo: merged, mat: plushMaterial(look.paints), boxMat: plushMaterial(look.paints, false) }], restInv: restInverse(spec) };
 }
 
 function geo(pos: ArrayLike<number>, nor: ArrayLike<number>, col: number[], si: number[], sw: number[], gloss: number[], ind: number[]) {
@@ -183,8 +186,8 @@ async function buildFromGlb(spec: DollSpec, url: string): Promise<DollAsset> {
     // 거친 재질은 천으로 보고 눌림과 털결을 입힌다. 눈처럼 반짝이는 것은 그대로 둔다
     if (std.isMeshStandardMaterial && std.roughness > 0.6) {
       g.setAttribute('gloss', new THREE.Float32BufferAttribute(new Float32Array(p.count), 1));
-      layers.push({ geo: g, mat: plushify(std.clone()) });
-    } else layers.push({ geo: g, mat: src });
+      layers.push({ geo: g, mat: plushify(std.clone()), boxMat: plushify(std.clone(), [], false) });
+    } else layers.push({ geo: g, mat: src, boxMat: src });
   });
   if (!layers.length) throw new Error('메시가 없음');
   return { spec, layers, restInv: restInverse(spec) };
@@ -206,14 +209,30 @@ export async function loadDollAssets(onProgress: (done: number, all: number) => 
   return out;
 }
 
+/** 대형 인형: big_<id>.glb가 있으면 그것을, 없으면 기본 인형을 키워 쓴다 */
+export async function loadBigAssets(dolls: Map<string, DollAsset>): Promise<Map<string, DollAsset>> {
+  const out = new Map<string, DollAsset>();
+  for (const spec of BIG_DOLLS) {
+    const base = dolls.get(spec.big!.of)!, url = glbUrl(spec.id);
+    let a = base;
+    if (url) try { a = await buildFromGlb(base.spec, url); } catch (e) { console.warn(`${spec.id}.glb를 읽지 못해 기본 인형을 키워 씁니다`, e); }
+    out.set(spec.id, { ...a, spec });
+  }
+  return out;
+}
+
 /** 화면에 보이는 인형 하나. 뼈는 물리 몸체의 위치를 그대로 받는다 */
 export class DollView {
   readonly group = new THREE.Group();
   readonly bones: THREE.Bone[];
-  private sphere = new THREE.Sphere(new THREE.Vector3(), 0.24);
+  private rigid: { mesh: THREE.Mesh; inv: THREE.Matrix4 }[] = [];
+  private sphere: THREE.Sphere;
+  private scale: THREE.Vector3;
   readonly asset: DollAsset;
   constructor(asset: DollAsset) {
     this.asset = asset;
+    this.scale = new THREE.Vector3().setScalar(asset.spec.big?.scale ?? 1);
+    this.sphere = new THREE.Sphere(new THREE.Vector3(), 0.24 * this.scale.x);
     this.bones = asset.spec.parts.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
     const sk = new THREE.Skeleton(this.bones, asset.restInv);
     for (const l of asset.layers) {
@@ -224,13 +243,19 @@ export class DollView {
       m.boundingSphere = this.sphere;
       this.group.add(m);
     }
+    for (const l of asset.rigid ?? []) {
+      const mesh = new THREE.Mesh(l.geo, l.mat);
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.castShadow = mesh.receiveShadow = l.shadow;
+      this.rigid.push({ mesh, inv: l.inv });
+      this.group.add(mesh);
+    }
   }
   setBone(i: number, p: THREE.Vector3, q: THREE.Quaternion) {
-    this.bones[i].matrixWorld.compose(p, q, ONE);
-    if (i === 0) this.sphere.center.copy(p);
+    const m = this.bones[i].matrixWorld.compose(p, q, this.scale);
+    if (i === 0) { this.sphere.center.copy(p); for (const r of this.rigid) r.mesh.matrixWorld.multiplyMatrices(m, r.inv); }
   }
   /** 물리 없이 기본 자세로 (도감, 결과 화면) */
   rest() { this.asset.spec.parts.forEach((p, i) => this.setBone(i, new THREE.Vector3(...p.joint), new THREE.Quaternion())); }
   dispose() { this.group.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose(); }); }
 }
-const ONE = new THREE.Vector3(1, 1, 1);

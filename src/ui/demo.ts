@@ -1,11 +1,13 @@
 // 가짜 GameApi로 모든 화면을 본다. ?s=시나리오 (&bar=1 이면 시나리오 버튼이 보인다)
-import { DOLLS } from '../config/balance.ts';
+import { COLLECTIBLES } from '../config/balance.ts';
+import type { MachineKind } from '../config/balance.ts';
 import type { GameApi, GameEvent, MissStage, Phase, SaveData, Settings, ViewMode } from '../core/types.ts';
 import { mountUI } from './ui.ts';
 
 const q = new URLSearchParams(location.search);
 const save: SaveData = { version: 1, coins: 7, refillAt: Date.now() + 41_000, bonusDay: '', collection: { bear: 3, bunny: 1, star: 1 }, plays: 5, wins: 5, streak: 0, bestStreak: 2 };
-const settings: Settings = { sound: 0.7, music: 0.4, haptics: true, reducedMotion: false, laser: true };
+const settings: Settings = { sound: 0.7, music: 0.4, haptics: true, reducedMotion: false, laser: true, machine: 'plush' };
+let machine: MachineKind = (q.get('machine') as MachineKind | null) ?? 'plush';
 let phase: Phase = 'idle', timeLeft = 30, grip = 0, view: ViewMode = 'front';
 let input = { x: 0, z: 0 };
 const log: string[] = [];
@@ -21,7 +23,7 @@ const thumbs = new Map<string, string>();
 function thumbnail(id: string): string {
   let t = thumbs.get(id);
   if (!t) {
-    const d = DOLLS.find((x) => x.id === id)!;
+    const d = COLLECTIBLES.find((x) => x.id === id)!;
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const g = c.getContext('2d')!;
     g.fillStyle = d.colors.main; g.beginPath(); g.arc(64, 74, 38, 0, 7); g.fill();
@@ -72,6 +74,8 @@ const api: GameApi = {
   setInput(x, z) { input = { x, z }; (window as unknown as { __input: unknown }).__input = input; log.push(`${x},${z}`); },
   setView(v) { view = v; },
   view: () => view,
+  machine: () => machine,
+  async setMachine(k) { if (phase !== 'idle') return false; machine = k; return true; },
   reshuffle: () => phase === 'idle',
   claimBonus() { if (save.bonusDay === new Date().toDateString()) return 0; save.bonusDay = '2000-01-01'; save.coins += 5; pushSave(); return 5; },
   save: () => ({ ...save, collection: { ...save.collection } }),

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MACHINE } from '../config/balance.ts';
+import type { MachineKind } from '../config/balance.ts';
 import { TICK } from '../claw/sim.ts';
 import type { ClawSim, Doll } from '../claw/sim.ts';
 import { ClawView } from '../models/clawModel.ts';
@@ -31,8 +32,8 @@ export class Stage {
   private shake = 0;
   private focus = 0;
 
-  private assets: Map<string, DollAsset>;
-  constructor(canvas: HTMLCanvasElement, assets: Map<string, DollAsset>) {
+  private assets: Partial<Record<MachineKind, Map<string, DollAsset>>>;
+  constructor(canvas: HTMLCanvasElement, assets: Partial<Record<MachineKind, Map<string, DollAsset>>>) {
     this.assets = assets;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -74,6 +75,7 @@ export class Stage {
   /** 새 물리 세계를 연결한다 */
   attach(sim: ClawSim) {
     for (const [uid] of this.views) this.drop(uid);
+    this.machine.setKind(sim.kind); this.claw.setMachine(sim.cfg);
     this.clawTracks = [this.track(sim.head), ...sim.fingers.map((f) => this.track(f))];
     this.sync(sim); this.sync(sim);
   }
@@ -84,7 +86,7 @@ export class Stage {
     const live = new Set(sim.dolls.map((d) => d.uid));
     for (const uid of [...this.views.keys()]) if (!live.has(uid)) this.drop(uid);
     for (const d of sim.dolls) if (!this.views.has(d.uid)) {
-      const view = new DollView(this.assets.get(d.spec.id)!);
+      const view = new DollView(this.assets[sim.kind]!.get(d.spec.id)!);
       this.scene.add(view.group);
       this.views.set(d.uid, { doll: d, view, tracks: d.bodies.map((b) => this.track(b)) });
     }
@@ -105,7 +107,7 @@ export class Stage {
     for (const v of this.views.values()) v.tracks.forEach((k, i) => v.view.setBone(i, P.lerpVectors(k.p0, k.p1, alpha), Q.slerpQuaternions(k.q0, k.q1, alpha)));
     this.dot.visible = laser && (sim.phase === 'aim' || (sim.phase === 'lower' && sim.cable < 0.5));
     if (this.dot.visible) {
-      const hp = this.claw.head.position, hit = sim.castDown(hp.x, hp.y - 0.22, hp.z);
+      const hp = this.claw.head.position, hit = sim.castDown(hp.x, hp.y - 0.22 * sim.cfg.clawScale, hp.z);
       this.dot.position.set(hp.x, hit.y + 0.003, hp.z); P.set(hit.nx, hit.ny, hit.nz); this.dot.quaternion.setFromUnitVectors(FWD, P);
     }
     this.machine.update(t, dt, input, pressed, reduced);
@@ -138,12 +140,14 @@ export class Stage {
   }
 
   /** 도감 그림 */
-  thumbnail(id: string): string {
+  thumbnail(id: string, boxed = false): string {
     const S = 320, rt = new THREE.WebGLRenderTarget(S, S, { samples: 4 }), sc = new THREE.Scene();
     sc.environment = this.scene.environment; sc.environmentIntensity = 0.5;
     const l = new THREE.DirectionalLight('#FFF3E0', 1.9); l.position.set(1, 2, 2.4); sc.add(l);
-    const v = new DollView(this.assets.get(id)!); v.rest(); sc.add(v.group);
-    const b = new THREE.Box3(); for (const y of v.asset.layers) { y.geo.computeBoundingBox(); b.union(y.geo.boundingBox!); }
+    const v = new DollView((boxed ? this.assets.box! : this.assets.plush!.get(id) ? this.assets.plush! : this.assets.big!).get(id)!); v.rest(); sc.add(v.group);
+    const b = new THREE.Box3(), bs = v.asset.spec.box; if (bs) b.set(new THREE.Vector3(...bs.half).negate(), new THREE.Vector3(...bs.half));
+    for (const y of v.asset.layers) { y.geo.computeBoundingBox(); b.union(y.geo.boundingBox!); }
+    b.min.multiplyScalar(v.asset.spec.big?.scale ?? 1); b.max.multiplyScalar(v.asset.spec.big?.scale ?? 1);
     const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()), cam = new THREE.PerspectiveCamera(24, 1, 0.05, 5);
     cam.position.copy(c).add(new THREE.Vector3(0.42, 0.3, 1).normalize().multiplyScalar(Math.max(s.x, s.y, s.z) * 3.2)); cam.lookAt(c);
     const r = this.renderer, old = r.getRenderTarget(), bg = new THREE.Color(), ba = r.getClearAlpha(); r.getClearColor(bg);

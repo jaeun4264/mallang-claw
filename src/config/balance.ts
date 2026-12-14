@@ -124,7 +124,13 @@ export interface DollSpec {
   /** 색: 주 / 배·안쪽 / 포인트 */
   colors: { main: string; belly: string; accent: string };
   parts: PartSpec[];
+  /** 상자 기계에서만: 이 인형이 담긴 상자 */
+  box?: BoxSpec;
+  /** 대형 기계에서만: 기본 인형보다 몇 배 큰가 */
+  big?: { of: string; scale: number };
 }
+/** 인형 상자. 원점은 상자 가운데, 창이 +Z. 안의 인형은 yaw만큼 돌리고 scale로 줄여 바닥에 앉힌다 */
+export interface BoxSpec { half: V3; scale: number; yaw: number; offset: V3 }
 
 const cap = (a: V3, b: V3, r: number): Capsule => ({ a, b, r });
 const ball = (c: V3, r: number): Capsule => ({ a: c, b: c, r });
@@ -251,6 +257,70 @@ export const DOLLS: DollSpec[] = [
     ],
   },
 ];
+
+/** 인형을 상자에 담는다. 상자 크기는 인형 크기에서 나오므로 종류마다 잡는 느낌이 다르다 */
+const BOX = { scale: 0.44, margin: 0.007, minHalf: [0.043, 0.043, 0.036], mass: 0.11, density: 60 } as const;
+const BOX_TIP: Record<string, string> = {
+  bear: '상자는 눌리지 않아요. 한가운데를 똑바로 감싸세요.', bunny: '길쭉한 상자예요. 누워 있으면 허리 가운데를 노리세요.',
+  penguin: '작고 반듯해서 발 사이에 쏙 들어와요.', frog: '넓적한 상자예요. 발이 긴 변을 감싸게 하세요.',
+  loafcat: '옆으로 넓어요. 모서리에 걸리면 기울어 빠져요.', octopus: '거의 정육면체라 어느 쪽으로 잡아도 비슷해요.',
+  elephant: '반듯한 상자예요. 발 하나가 윗면에 얹히지 않게 한가운데로 내리세요.', whale: '제일 무거운 상자예요. 무게중심이 전부예요.',
+  dino: '깊은 상자예요. 옆에서 앞뒤 거리를 꼭 확인하세요.', star: '가벼운 상자예요. 얇은 쪽을 발끝으로 받치세요.',
+};
+function boxed(d: DollSpec): DollSpec {
+  // 앞뒤로 긴 인형은 비스듬히 놓아 창으로 옆모습이 보이게 한다
+  const yaw = d.id === 'whale' || d.id === 'loafcat' ? 0.95 : 0, c = Math.cos(yaw), s = Math.sin(yaw), k = BOX.scale;
+  const lo = [9, 9, 9], hi = [-9, -9, -9];
+  for (const p of d.parts) for (const q of p.shapes) for (const [x, y, z] of [q.a, q.b]) [x * c + z * s, y, -x * s + z * c].forEach((v, i) => { lo[i] = Math.min(lo[i], v - q.r); hi[i] = Math.max(hi[i], v + q.r); });
+  const half = [0, 1, 2].map((i) => Math.max(BOX.minHalf[i], ((hi[i] - lo[i]) / 2) * k + BOX.margin)) as unknown as V3;
+  const offset: V3 = [-((lo[0] + hi[0]) / 2) * k, -half[1] + 0.003 - lo[1] * k, -((lo[2] + hi[2]) / 2) * k];
+  const mass = BOX.mass + half[0] * half[1] * half[2] * 8 * BOX.density;
+  return { ...d, tip: BOX_TIP[d.id] ?? d.tip, box: { half, scale: k, yaw, offset }, parts: [{ id: 'box', label: '상자', parent: null, joint: [0, 0, 0], mass, stiff: 0, shapes: [] }] };
+}
+/** 인형과 id가 같다. 상자를 뽑으면 안에 든 인형이 도감에 들어간다 */
+export const BOXES: DollSpec[] = DOLLS.map(boxed);
+
+/** 대형 인형: 길이는 k배, 무게는 솜이 성글어 k²배. 도감에는 따로 남는다 */
+const BIG = 1.55;
+const up = (v: V3): V3 => [v[0] * BIG, v[1] * BIG, v[2] * BIG];
+export const BIG_DOLLS: DollSpec[] = DOLLS.map((d) => ({
+  ...d, id: 'big_' + d.id, name: '대형 ' + d.name, big: { of: d.id, scale: BIG },
+  parts: d.parts.map((p) => ({ ...p, joint: up(p.joint), mass: p.mass * BIG ** 2, stiff: p.stiff * BIG ** 3, shapes: p.shapes.map((s) => ({ a: up(s.a), b: up(s.b), r: s.r * BIG })) })),
+}));
+/** 도감에 남는 모든 인형 */
+export const COLLECTIBLES: DollSpec[] = [...DOLLS, ...BIG_DOLLS];
+
+export type MachineKind = 'plush' | 'box' | 'big';
+export const MACHINE_KINDS: MachineKind[] = ['plush', 'box', 'big'];
+export interface MachineConfig {
+  name: string;
+  specs: DollSpec[];
+  count: number;
+  friction: number;
+  grip: { close: number; lift: number; carry: number; open: number };
+  /** 집게 길이와 무게 배율 (인형 뽑기 기계 = 1) */
+  clawScale: number; clawMass: number;
+  cableMin: number; cableMax: number; wallMargin: number;
+  chute: { minX: number; maxX: number; minZ: number; maxZ: number };
+  chuteWallH: number;
+  /** 채울 때 떨어뜨리는 자리와 높이 */
+  spots: [number, number][]; dropY: number;
+}
+const SPOTS: [number, number][] = [[-0.33, -0.24], [-0.11, -0.24], [0.11, -0.24], [0.33, -0.24], [-0.3, -0.05], [-0.02, -0.02], [0.17, 0], [0.35, 0], [0.0, 0.24], [0.18, 0.24], [0.35, 0.24]];
+const SMALL = { clawScale: 1, clawMass: 1, cableMin: CLAW.cableMin, cableMax: CLAW.cableMax, wallMargin: CLAW.wallMargin, chute: MACHINE.chute, chuteWallH: MACHINE.chuteWallH, spots: SPOTS, dropY: 0.2 };
+/** 기계 세 대. 조작은 같고 안에 든 것과 집게가 다르다 */
+export const MACHINES: Record<MachineKind, MachineConfig> = {
+  plush: { name: '인형 뽑기', specs: DOLLS, count: DOLL_PHYSICS.count, friction: DOLL_PHYSICS.friction, grip: { ...GRIP }, ...SMALL },
+  // 상자는 눌리지 않고 종이라 미끄럽다
+  box: { name: '상자 뽑기', specs: BOXES, count: 26, friction: 0.6, grip: { close: 0.3, lift: 0.13, carry: 0.075, open: 0.5 }, ...SMALL },
+  // 큰 인형 몇 개와 큰 집게. 배출구도 넓다
+  big: {
+    name: '대형 뽑기', specs: BIG_DOLLS, count: 8, friction: DOLL_PHYSICS.friction, grip: { close: 1.1, lift: 0.3, carry: 0.15, open: 1.8 },
+    clawScale: 1.45, clawMass: 2.2, cableMin: 0.1, cableMax: 0.6, wallMargin: 0.14,
+    chute: { minX: -0.46, maxX: -0.08, minZ: -0.03, maxZ: 0.37 }, chuteWallH: 0.15,
+    spots: [[-0.26, -0.2], [0.1, -0.2], [0.28, 0.16], [0.3, -0.16], [0.1, 0.18]], dropY: 0.3,
+  },
+};
 
 /** 기계에 채울 때의 비율 (희귀도별 가중치) */
 export const RARITY_WEIGHT: Record<Rarity, number> = { common: 6, rare: 3, legend: 1.2 };

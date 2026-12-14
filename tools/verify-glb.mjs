@@ -4,11 +4,29 @@ import {DOLLS} from '../src/config/balance.ts'
 import {Vector3} from 'three'
 
 // UV 경계와 극점에서 중복된 점을 합쳐 닫힌 면과 방향을 검사한다.
-for(const id of [...DOLLS.map(d=>d.id),'claw_head','claw_finger','cabinet']){
+const ids=[...DOLLS.flatMap(d=>[d.id,'big_'+d.id,'box_'+d.id]),'claw_head','claw_finger','cabinet']
+for(const id of ids){
  const b=readFileSync('models-glb/'+id+'.glb')
  const end=20+b.readUInt32LE(12)
  const doc=JSON.parse(b.toString('utf8',20,end))
  assert.equal(doc.asset.version,'2.0')
+ if(/^(big|box)_/.test(id)){
+  const box=id.startsWith('box_')
+  assert.equal(doc.materials.length,box?4:2)
+  assert(!doc.nodes.some(n=>n.matrix||n.rotation||n.scale||n.translation))
+  const tri=doc.meshes.flatMap(m=>m.primitives).reduce((s,p)=>s+doc.accessors[p.indices??p.attributes.POSITION].count/3,0)
+  assert(tri<=(box?4000:8000))
+  if(box){
+   const film=doc.materials.find(m=>m.alphaMode==='BLEND').pbrMetallicRoughness
+   assert.equal(film.baseColorFactor[3],.15)
+   assert.equal(film.roughnessFactor,.1)
+  }
+  for(const im of doc.images){
+   const pos=end+8+(doc.bufferViews[im.bufferView].byteOffset??0)
+   assert.equal(im.mimeType,'image/png')
+   assert(b.readUInt32BE(pos+16)<=1024&&b.readUInt32BE(pos+20)<=1024)
+  }
+ }
  assert(!doc.skins&&!doc.animations&&!doc.cameras&&!doc.extensionsRequired)
  for(const im of doc.images??[])assert(im.bufferView!==undefined&&!im.uri)
  function data(i){
@@ -38,4 +56,4 @@ for(const id of [...DOLLS.map(d=>d.id),'claw_head','claw_finger','cabinet']){
   if(open||flipped){console.error(id,mesh.name,{open,flipped});process.exitCode=1}
  }
 }
-if(!process.exitCode)console.log('GLB 13종 검사 통과')
+if(!process.exitCode)console.log('GLB '+ids.length+'종 검사 통과')

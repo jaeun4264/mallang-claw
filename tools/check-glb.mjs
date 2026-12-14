@@ -14,10 +14,13 @@ try{
  const base=server.resolvedUrls.local[0]
  await page.route('**/studio',r=>r.fulfill({contentType:'text/html',body:'<body style="margin:0"></body>'}))
  await page.goto(base+'studio')
- await page.evaluate(async()=>{
+ const variants=process.argv.includes('--variants')
+ await page.evaluate(async variants=>{
   const T=await import('/node_modules/three/build/three.module.js')
-  const {DollView,loadDollAssets}=await import('/src/models/dollMesh.ts')
-  const assets=await loadDollAssets(()=>{})
+  const {DollView,loadDollAssets,loadBigAssets}=await import('/src/models/dollMesh.ts')
+  const base=await loadDollAssets(()=>{})
+  const assets=variants?await loadBigAssets(base):base
+  const boxes=variants?await (await import('/src/models/boxMesh.ts')).loadBoxAssets(base):null
   const scene=new T.Scene(),renderer=new T.WebGLRenderer({antialias:true})
   renderer.setSize(1100,460)
   document.body.append(renderer.domElement)
@@ -28,8 +31,8 @@ try{
   const pivots=[]
   let i=0
   for(const id of ['bear','bunny','loafcat','penguin','whale','elephant','dino','octopus','frog','star']){
-   const asset=assets.get(id)
-   if(asset.layers.length!==2)throw Error(id+' fallback')
+   const asset=assets.get(variants?'big_'+id:id)
+   if(asset.layers.length!==2||variants&&asset.layers===base.get(id).layers)throw Error(id+' fallback')
    const doll=new DollView(asset);doll.rest()
    const box=new T.Box3()
    for(const l of asset.layers){l.geo.computeBoundingBox();box.union(l.geo.boundingBox)}
@@ -40,15 +43,30 @@ try{
    // 분리 바인딩 뼈에 전시 변환을 적용한다.
    pivots.push(angle=>{
     const mat=new T.Matrix4().makeRotationY(angle).premultiply(new T.Matrix4().makeRotationX(.14)).scale(new T.Vector3(k,k,k)).setPosition(pivot.position)
-    asset.spec.parts.forEach((p,j)=>doll.bones[j].matrixWorld.copy(mat).multiply(new T.Matrix4().makeTranslation(new T.Vector3(...p.joint).sub(center))))
+    base.get(id).spec.parts.forEach((p,j)=>doll.bones[j].matrixWorld.copy(mat).multiply(new T.Matrix4().makeTranslation(new T.Vector3(...p.joint).sub(center))))
    })
    doll.group.children.forEach(m=>m.frustumCulled=false)
-   scene.add(doll.group);i++
+   scene.add(doll.group)
+   if(boxes){
+    const pack=boxes.get(id)
+    if(pack.rigid.length!==4||!pack.rigid.some(l=>l.mat.opacity===.15))throw Error(id+' box fallback')
+    const view=new DollView(pack)
+    scene.add(view.group)
+    const scale=1.55/(2*Math.max(...pack.spec.box.half))
+    pivots.push((angle,show)=>{
+     doll.group.visible=!show
+     view.group.visible=!!show
+     const mat=new T.Matrix4().makeRotationY(angle).premultiply(new T.Matrix4().makeRotationX(.25)).scale(new T.Vector3(scale,scale,scale)).setPosition(pivot.position)
+     view.group.children.forEach((m,j)=>m.matrixWorld.multiplyMatrices(mat,pack.rigid[j].inv))
+    })
+   }
+   i++
   }
-  window.renderView=a=>{pivots.forEach(f=>f(a));renderer.render(scene,cam)}
- })
- for(const [name,a] of [['front',0],['side',1.23]]){
-  await page.evaluate(a=>window.renderView(a),a)
+  window.renderView=([a,show])=>{pivots.forEach(f=>f(a,show));renderer.render(scene,cam)}
+ },variants)
+ const views=variants?[['big',0],['boxes',.22,true],['backs',2.85,true]]:[['front',0],['side',1.23]]
+ for(const [name,a,show] of views){
+  await page.evaluate(args=>window.renderView(args),[a,show])
   await page.locator('canvas').screenshot({path:dir+name+'.png'})
  }
  if(!process.argv.includes('--preview')){

@@ -1,9 +1,12 @@
 import { ClawSim, initPhysics, TICK } from './claw/sim.ts';
-import { CLAW, DOLLS } from './config/balance.ts';
+import { CLAW } from './config/balance.ts';
+import type { MachineKind } from './config/balance.ts';
 import { Stage } from './core/stage.ts';
 import { Store } from './core/store.ts';
 import type { GameApi, GameEvent } from './core/types.ts';
-import { loadDollAssets } from './models/dollMesh.ts';
+import { loadBigAssets, loadDollAssets } from './models/dollMesh.ts';
+import type { DollAsset } from './models/dollMesh.ts';
+import { loadBoxAssets } from './models/boxMesh.ts';
 import { createAudio } from './audio/audio.ts';
 import { mountUI } from './ui/ui.ts';
 
@@ -12,18 +15,30 @@ const loading = document.querySelector<HTMLElement>('#loading')!, bar = loading.
 const params = new URLSearchParams(location.search), debug = import.meta.env.DEV || params.has('debug');
 
 async function boot() {
-  const [assets] = await Promise.all([loadDollAssets((d, n) => { bar.style.transform = `scaleX(${(d / n) * 0.8})`; }), initPhysics()]);
+  const [plush] = await Promise.all([loadDollAssets((d, n) => { bar.style.transform = `scaleX(${(d / n) * 0.8})`; }), initPhysics()]);
   const newSeed = () => (params.has('seed') ? Number(params.get('seed')) : crypto.getRandomValues(new Uint32Array(1))[0]);
-  let sim = new ClawSim(newSeed());
-  sim.fill();
+  const store = new Store(), audio = createAudio();
+  // 상자와 대형 모델은 합쳐서 30MB쯤이라 그 기계로 갈 때 받는다
+  const assets: Partial<Record<MachineKind, Map<string, DollAsset>>> = { plush };
+  const loadingKit = new Map<MachineKind, Promise<void>>();
+  const need = (k: MachineKind) => {
+    if (assets[k]) return Promise.resolve();
+    let p = loadingKit.get(k);
+    if (!p) loadingKit.set(k, (p = (k === 'box' ? loadBoxAssets : loadBigAssets)(plush).then((m) => { assets[k] = m; })));
+    return p;
+  };
+  await need(store.settings.machine);
+  // 기계마다 물리 세계가 따로 있다. 처음 갈 때 채우고, 떠나도 더미는 그대로 둔다
+  const sims = new Map<MachineKind, ClawSim>();
+  const simOf = (k: MachineKind) => { let s = sims.get(k); if (!s) { s = new ClawSim(newSeed(), k); s.fill(); sims.set(k, s); } return s; };
+  let sim = simOf(store.settings.machine);
   bar.style.transform = 'scaleX(1)';
 
-  const store = new Store(), audio = createAudio();
-  const stage = new Stage(document.querySelector('canvas')!, assets);
+  const stage = new Stage(document.querySelector('canvas')!, assets), canvas = stage.renderer.domElement;
   stage.attach(sim);
   const subs = new Set<(e: GameEvent) => void>(), thumbs = new Map<string, string>();
   const input = { x: 0, z: 0 };
-  let pressedUntil = 0;
+  let pressedUntil = 0, wanted = 0;
   const applySettings = () => audio.setVolume(store.settings.sound, store.settings.music);
   applySettings();
 
@@ -35,6 +50,19 @@ async function boot() {
     setInput(x, z) { input.x = x; input.z = z; },
     setView(v) { stage.setMode(v); },
     view: () => stage.mode,
+    machine: () => sim.kind,
+    async setMachine(k) {
+      const turn = ++wanted;
+      if (k === sim.kind) return true;
+      await need(k);
+      // 받는 동안 다른 기계를 골랐거나 판을 시작했으면 그대로 둔다
+      if (turn !== wanted || sim.phase !== 'idle') return false;
+      sim = simOf(k); sim.input = { x: 0, z: 0 }; acc = 0;
+      stage.attach(sim);
+      store.saveSettings({ machine: k });
+      if (!store.settings.reducedMotion) canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+      return true;
+    },
     reshuffle() { if (sim.phase !== 'idle') return false; rebuild(newSeed()); return true; },
     claimBonus: () => store.claimBonus(),
     save: () => store.data,
@@ -42,9 +70,9 @@ async function boot() {
     settings: () => ({ ...store.settings }),
     setSettings(p) { store.saveSettings(p); applySettings(); },
     live: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, grip: sim.gripLevel(), held: sim.carrying()?.spec.name ?? null }),
-    thumbnail(id) { let t = thumbs.get(id); if (!t) thumbs.set(id, (t = stage.thumbnail(id))); return t; },
+    thumbnail(id, boxed = false) { const k = id + boxed; let t = thumbs.get(k); if (!t) thumbs.set(k, (t = stage.thumbnail(id, boxed))); return t; },
   };
-  function rebuild(seed: number) { sim.dispose(); sim = new ClawSim(seed); sim.fill(); stage.attach(sim); }
+  function rebuild(seed: number) { const k = sim.kind; sim.dispose(); sim = new ClawSim(seed, k); sim.fill(); sims.set(k, sim); stage.attach(sim); }
 
   const root = document.querySelector<HTMLElement>('#ui')!;
   root.addEventListener('ui-sound', (e) => audio.ui((e as CustomEvent).detail));
@@ -94,7 +122,7 @@ async function boot() {
   if (debug) {
     (window as unknown as { __game: unknown }).__game = {
       ready: true, api,
-      state: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, carriage: { ...sim.carriage }, cable: sim.cable, head: sim.head.translation(), held: sim.carrying()?.spec.id ?? null, heldPart: sim.carrying() ? sim.carrying()!.spec.parts[sim.heldPart].label : null, save: store.data }),
+      state: () => ({ machine: sim.kind, phase: sim.phase, timeLeft: sim.timeLeft, carriage: { ...sim.carriage }, cable: sim.cable, head: sim.head.translation(), held: sim.carrying()?.spec.id ?? null, heldPart: sim.carrying() ? sim.carrying()!.spec.parts[sim.heldPart].label : null, save: store.data }),
       /** 실제 시간 흐름을 멈추고 정확히 넘긴다. step(0)도 멈춘다. play()로 되돌린다 */
       step: (sec: number) => { manual = true; for (let i = 0; i < Math.round(sec * 60); i++) tick(); },
       play: () => { manual = false; acc = 0; },
@@ -102,7 +130,7 @@ async function boot() {
       dolls: () => sim.dolls.map((d) => ({ uid: d.uid, id: d.spec.id, parts: d.spec.parts.map((p, i) => ({ id: p.id, pos: d.bodies[i].translation() })) })),
       /** 집게를 부위 바로 위로 옮긴다 (검사용 순간이동, 흔들림 없음) */
       aimAt: (uid: number, part: string, dx = 0, dz = 0) => { const d = sim.dolls.find((x) => x.uid === uid)!, t = d.bodies[d.spec.parts.findIndex((p) => p.id === part)].worldCom(); sim.teleport(t.x + dx, t.z + dz); },
-      stats: () => ({ fps: Math.round(fps), calls: stage.renderer.info.render.calls, triangles: stage.renderer.info.render.triangles, dolls: DOLLS.length, cam: stage.camera.position.toArray().map((v) => +v.toFixed(2)), yaw: stage.yaw }),
+      stats: () => ({ fps: Math.round(fps), calls: stage.renderer.info.render.calls, triangles: stage.renderer.info.render.triangles, dolls: sim.dolls.length, cam: stage.camera.position.toArray().map((v) => +v.toFixed(2)), yaw: stage.yaw }),
     };
   }
   // 셰이더 준비와 첫 그림이 끝난 뒤에 로딩을 걷는다

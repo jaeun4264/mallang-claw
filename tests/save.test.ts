@@ -8,3 +8,4 @@ test('일부가 깨져도 도감과 코인은 살린다', () => {
   assert.equal(r?.coins, 7); assert.deepEqual(r?.collection, { bear: 2 }); assert.equal(r?.wins, 5);
   assert.equal(repairSave('x'), null);
 });
+test('대형 인형도 저장된다', () => assert.deepEqual(parseSave({ ...ok, collection: { bear: 1, big_bear: 2 } })?.collection, { bear: 1, big_bear: 2 }));

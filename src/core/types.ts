@@ -1,4 +1,6 @@
 // 모듈 사이의 약속. 물리(claw)는 이벤트를 내고, UI와 소리는 듣기만 한다.
+import type { MachineKind } from '../config/balance.ts';
+
 export type Phase =
   | 'idle'      // 코인 대기
   | 'aim'       // 이동 중 (제한 시간 있음)
@@ -54,7 +56,7 @@ export interface SaveData {
   bestStreak: number;
 }
 
-export interface Settings { sound: number; music: number; haptics: boolean; reducedMotion: boolean; /** 조준 레이저 */ laser: boolean }
+export interface Settings { sound: number; music: number; haptics: boolean; reducedMotion: boolean; /** 조준 레이저 */ laser: boolean; /** 마지막으로 하던 기계 */ machine: MachineKind }
 export type ViewMode = 'front' | 'left' | 'right' | 'top';
 
 /** main.ts가 UI에 넘기는 손잡이. UI는 이것 말고 게임을 직접 건드리지 않는다. */
@@ -67,6 +69,10 @@ export interface GameApi {
   setInput(x: number, z: number): void;
   setView(v: ViewMode): void;
   view(): ViewMode;
+  /** 지금 앞에 선 기계 */
+  machine(): MachineKind;
+  /** 다른 기계로 옮긴다 (idle일 때만). 처음 가는 기계는 모델을 받느라 걸린다. 떠난 기계의 더미는 그대로 남는다 */
+  setMachine(k: MachineKind): Promise<boolean>;
   /** 더미를 새로 채운다 (idle일 때만) */
   reshuffle(): boolean;
   claimBonus(): number;
@@ -76,6 +82,6 @@ export interface GameApi {
   setSettings(p: Partial<Settings>): void;
   /** 매 프레임 바뀌는 값. UI는 초당 10번 정도만 읽는다 */
   live(): { phase: Phase; timeLeft: number; grip: number; held: string | null };
-  /** 도감 그림 (투명 배경 PNG data URL). 처음 부를 때 그려 캐시한다 */
-  thumbnail(dollId: string): string;
+  /** 도감 그림 (투명 배경 PNG data URL). 처음 부를 때 그려 캐시한다. boxed면 상자째로 */
+  thumbnail(dollId: string, boxed?: boolean): string;
 }

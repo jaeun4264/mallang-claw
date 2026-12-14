@@ -3,7 +3,7 @@ import { ClawSim } from '../src/claw/sim.ts';
 import type { Doll } from '../src/claw/sim.ts';
 import type { Rng } from '../src/core/rng.ts';
 import type { GameEvent } from '../src/core/types.ts';
-import { MACHINE, CLAW } from '../src/config/balance.ts';
+import { MACHINE } from '../src/config/balance.ts';
 
 export function com(d: Doll) {
   let m = 0, x = 0, y = 0, z = 0;
@@ -16,7 +16,7 @@ export function pickExposed(s: ClawSim, rng: Rng): Doll {
     const p = com(d);
     let cover = 0;
     for (const o of s.dolls) if (o !== d) { const q = com(o); if (q.y > p.y + 0.02 && Math.hypot(q.x - p.x, q.z - p.z) < 0.14) cover++; }
-    const wall = Math.min(MACHINE.halfW - CLAW.wallMargin - Math.abs(p.x), MACHINE.halfD - CLAW.wallMargin - Math.abs(p.z));
+    const wall = Math.min(MACHINE.halfW - s.cfg.wallMargin - Math.abs(p.x), MACHINE.halfD - s.cfg.wallMargin - Math.abs(p.z));
     return { d, v: p.y * 3 - cover * 0.5 + Math.min(0, wall) * 12 + rng() * 0.15 };
   });
   return c.sort((a, b) => b.v - a.v)[0].d;
@@ -40,7 +40,7 @@ export function play(s: ClawSim, rng: Rng, plan: Plan): Result {
       const dx = g.x + ox - s.carriage.x, dz = g.z + oz - s.carriage.z;
       const c = (v: number) => (Math.abs(v) < 0.003 ? 0 : Math.max(-1, Math.min(1, v * 10)));
       s.input = { x: c(dx), z: c(dz) };
-      const mx = MACHINE.halfW - CLAW.wallMargin - 0.002, mz = MACHINE.halfD - CLAW.wallMargin - 0.002;
+      const mx = MACHINE.halfW - s.cfg.wallMargin - 0.002, mz = MACHINE.halfD - s.cfg.wallMargin - 0.002;
       const doneX = Math.abs(dx) < 0.006 || Math.abs(s.carriage.x) >= mx, doneZ = Math.abs(dz) < 0.006 || Math.abs(s.carriage.z) >= mz;
       if (doneX && doneZ) { arrived += 1 / 60; s.input = { x: 0, z: 0 }; if (arrived >= plan.wait) s.drop(); }
     }

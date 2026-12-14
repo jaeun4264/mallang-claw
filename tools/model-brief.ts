@@ -1,6 +1,6 @@
 // GPT에 줄 모델링 요청서를 게임 데이터에서 만든다: node tools/model-brief.ts
 import { writeFileSync } from 'node:fs';
-import { DOLLS, MACHINE } from '../src/config/balance.ts';
+import { BIG_DOLLS, BOXES, DOLLS, MACHINE } from '../src/config/balance.ts';
 import type { DollSpec } from '../src/config/balance.ts';
 import { FINGER_PATH, HINGE_R, HINGE_Y, CABLE_Y } from '../src/claw/sim.ts';
 const cm = (v: number) => (Math.round(v * 1000) / 10).toString();
@@ -131,3 +131,120 @@ o += `
 - 파일을 읽지 못하면 게임은 멈추지 않고 기본 인형으로 돌아갑니다
 `;
 writeFileSync(new URL('../docs/모델링_요청서_GPT용.md', import.meta.url), o);
+
+// 상자 뽑기와 대형 뽑기에 쓸 모델
+const TRIM = { common: '크림색 #FFF4E0', rare: '민트색 #7CC6B2', legend: '금색 #F9C846' };
+const boxOf = (id: string) => BOXES.find((d) => d.id === id)!, bigOf = (id: string) => BIG_DOLLS.find((d) => d.big!.of === id)!;
+const boxCm = (id: string) => boxOf(id).box!.half.map((v) => cm(v * 2)).join(' × ');
+const bigCm = (id: string) => bounds(bigOf(id)).map(cm).join(' × ');
+const COMMON = `형식
+- glTF 2.0 바이너리(.glb) 파일 하나. 텍스처는 파일 안에 포함
+- 단위는 미터, Y가 위, 정면이 +Z를 향함
+- Draco, Meshopt, KTX2 압축은 쓰지 않음
+- 뼈대, 애니메이션, 카메라, 조명, 바닥판은 넣지 않음
+- 노멀은 바깥쪽, 뒤집힌 면 없음, 변환은 모두 적용(apply transforms)
+- 독자 디자인. 기존 캐릭터나 브랜드를 닮으면 안 됨`;
+let x = `# GPT에게 맡길 모델링 요청서: 상자 뽑기와 대형 뽑기
+
+두 기계는 **이 모델들 없이도 이미 돌아갑니다.** 지금 상자는 코드로 만든 임시 상자이고, 대형 인형은 기본 인형을 1.55배로 키운 것입니다. GLB를 넣으면 넣은 것만 하나씩 바뀝니다.
+
+## 쓰는 법
+1. 만들 종류의 **공통 프롬프트**(상자용 또는 대형용)를 GPT에 먼저 붙여 넣습니다.
+2. **개별 프롬프트**를 하나씩 붙여 넣습니다. 한 번에 하나가 결과가 좋습니다.
+3. 받은 파일을 적힌 이름 그대로 \`game/models-glb/\` 폴더에 넣습니다.
+4. \`play.cmd\`를 다시 실행합니다. 크기는 자동으로 맞춥니다.
+
+GPT가 GLB를 직접 못 만들면 "Blender Python 스크립트로 만들어 줘"라고 하고, Blender의 Scripting 탭에서 실행하면 GLB가 나옵니다.
+상자에 담을 인형은 이미 있는 \`models-glb/<이름>.glb\`를 함께 올리고 "이 인형을 줄여서 넣어 줘"라고 하면 모양이 똑같아집니다.
+
+## 필요한 것
+**상자를 먼저** 권합니다. 지금이 임시 모양이라 바뀌는 폭이 큽니다.
+
+| 순서 | 인형 | 상자 파일 | 상자 크기 (가로×높이×앞뒤 cm) | 대형 파일 | 대형 크기 (cm) |
+|---|---|---|---|---|---|
+`;
+ds.forEach((d, i) => { x += `| ${i + 1} | ${d.name} | \`box_${d.id}.glb\` | ${boxCm(d.id)} | \`big_${d.id}.glb\` | ${bigCm(d.id)} |\n`; });
+x += `
+---
+
+# 1. 인형 상자
+
+## 상자 공통 프롬프트 (처음에 한 번)
+
+\`\`\`text
+브라우저 3D 인형뽑기 게임에 쓸 "인형이 들어 있는 패키지 상자" GLB를 만들어 줘. 모든 상자에 아래 조건을 지켜 줘.
+
+${COMMON}
+- 삼각형 4,000개 이하(인형 포함), 재질 4개 이하(포장지, 투명 창, 천, 눈·코), 텍스처는 1024x1024 이하
+- 원점 = 상자 한가운데
+
+생김새
+- 가게에 진열된 새 장난감 상자. 빳빳한 종이 상자이고 모서리는 2~3mm만 살짝 둥글게
+- 앞면과 윗면에 모서리가 둥근 큰 창. 창은 투명 필름(alphaMode BLEND, 불투명도 0.15, roughness 0.1)
+- 창으로 안에 앉은 작은 봉제 인형이 잘 보여야 함. 게임에서 상자가 작게 보이므로 인형이 안쪽을 꽉 채우게
+- 앞면 창 아래에 이름 띠. 옆면과 뒷면은 포장지 무늬(단순한 도형, 큰 글씨). 작은 글씨, 바코드, 실제 상표는 넣지 않음
+- 안쪽 벽은 밝은색. 어두우면 인형이 안 보임
+- 상자가 모든 방향으로 굴러다니므로 뒷면과 밑면도 채울 것
+- 겉으로 튀어나온 것(손잡이, 리본, 고리)은 넣지 않음. 게임의 충돌 모양이 정확한 직육면체라서 튀어나온 부분은 집게가 뚫고 지나감
+- 전체 크기는 적힌 값과 정확히 같게. 게임이 이 크기에 맞춰 늘이거나 줄이므로 비율이 다르면 찌그러짐
+
+다 만들면 실제 크기(cm), 삼각형 수, 재질 수를 알려 줘.
+\`\`\`
+
+## 상자 개별 프롬프트
+`;
+for (const d of ds) x += `
+### box_${d.id}.glb: ${d.name} 상자
+
+\`\`\`text
+파일 이름: box_${d.id}.glb
+상자 크기: 가로 ${boxOf(d.id).box!.half.map((v) => cm(v * 2)).join(' × 높이 ').replace(/ × 높이 ([^×]*)$/, ' × 앞뒤 $1')} cm
+안의 인형: ${d.name}, ${KIND[d.id][0]} 봉제 인형${boxOf(d.id).box!.yaw ? '. 앞뒤로 긴 인형이라 약 55도 비스듬히 놓아 옆모습이 보이게' : ', 정면을 보게'}
+인형 특징: ${KIND[d.id][1]}
+인형 색: 몸 ${d.colors.main}, 배·안쪽 ${d.colors.belly}, 포인트 ${d.colors.accent}
+포장지: 바탕 ${d.colors.main}, 무늬 ${d.colors.belly}, 이름 띠와 창 테두리 ${TRIM[d.rarity]}
+이름 띠 글자: ${d.name}
+\`\`\`
+`;
+x += `
+---
+
+# 2. 대형 인형
+
+비율은 작은 인형과 같아야 합니다. 관절과 충돌 모양이 같은 비율로 커지기 때문입니다. 대신 크게 보이므로 **천과 바느질을 더 자세하게** 만듭니다.
+
+## 대형 공통 프롬프트 (처음에 한 번)
+
+\`\`\`text
+브라우저 3D 인형뽑기 게임에 쓸 "대형 봉제 인형" GLB를 만들어 줘. 안고 자는 크기의 큰 인형이야. 모든 모델에 아래 조건을 지켜 줘.
+
+${COMMON}
+- 삼각형 8,000개 이하, 재질 2개 이하(천 1개 + 눈·코 1개), 텍스처는 1024x1024 이하
+
+생김새
+- 솜이 넉넉히 든 큰 인형. 통통하고, 앉은 자리와 관절에 천이 접힌 주름
+- 부위가 만나는 곳은 부드럽게 이어짐. 공과 원기둥을 그냥 붙인 티가 나면 안 됨
+- 천 재질: roughness 0.9 이상, metallic 0. 긴 털 느낌, 굵은 박음질 선, 배 패치의 자수는 텍스처나 노멀맵으로
+- 눈은 작고 낮게, 까맣고 반짝이게(roughness 0.15) 하이라이트 포함
+- 아래에 적은 부위별 위치와 굵기를 ±10% 안에서 지킬 것. 게임의 충돌 모양과 같아야 집게가 허공을 잡거나 몸을 파고들지 않음
+- 팔, 다리, 귀는 몸통에서 떨어져 보이게(서로 붙지 않게). 관절에서 휘어지기 때문임
+- 목 리본처럼 몸 밖으로 크게 나오는 장식은 넣지 않음
+
+다 만들면 실제 크기(cm), 삼각형 수, 재질 수를 알려 줘.
+\`\`\`
+
+## 대형 개별 프롬프트
+`;
+for (const d of ds) {
+  const g = bigOf(d.id), b = bounds(g);
+  x += `\n### big_${d.id}.glb: ${g.name}\n\n\`\`\`text\n파일 이름: big_${d.id}.glb\n대상: ${KIND[d.id][0]} 대형 봉제 인형\n특징: ${KIND[d.id][1]}\n색: 몸 ${d.colors.main}, 배·안쪽 ${d.colors.belly}, 포인트 ${d.colors.accent}\n전체 크기: 가로 ${cm(b[0])} × 높이 ${cm(b[1])} × 앞뒤 ${cm(b[2])} cm\n부위 (원점 = 몸통 가운데, 단위 cm, x 오른쪽+ / y 위+ / z 앞+. "A→B"는 A에서 B로 이어지는 둥근 막대):\n`;
+  for (const p of g.parts) x += `- ${p.label}: ${p.shapes.map((s) => { const a = s.a.map(cm).join(', '), e = s.b.map(cm).join(', '); return `${a === e ? `(${a}) 공` : `(${a})→(${e})`} 반지름 ${cm(s.r)}`; }).join(' / ')}\n`;
+  x += '```\n';
+}
+x += `
+## 넣은 뒤 확인할 것
+- 상자: 창이 정면과 위를 보는가, 안의 인형이 잘 보이는가
+- 대형: 얼굴이 정면을 보는가, 들렸을 때 팔다리가 자연스럽게 늘어지는가
+- 파일을 읽지 못하면 게임은 멈추지 않고 지금의 임시 모양으로 돌아갑니다
+`;
+writeFileSync(new URL('../docs/모델링_요청서_상자와_대형.md', import.meta.url), x);

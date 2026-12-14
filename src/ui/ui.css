@@ -251,3 +251,12 @@
 .ui .laser-dot { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--tomato); background: radial-gradient(circle, var(--tomato) 0 3px, transparent 3.5px); flex: none; }
 .ui .laser-btn[aria-pressed="false"] .laser-dot { border-color: var(--steel); background: linear-gradient(45deg, transparent 43%, var(--steel) 43% 57%, transparent 57%); }
 @media (max-width: 560px) and (orientation: portrait) { .ui .laser-btn { position: absolute; right: 0; top: 60px; } }
+
+/* 기계 고르기 */
+.ui .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 16px; }
+.ui .pick { padding: 0 4px; font-size: 15px; white-space: nowrap; }
+.ui .pick[aria-pressed="true"] { background: var(--butter); transform: translateY(2px); box-shadow: 0 2px 0 var(--ink); }
+@media (max-height: 460px) { .ui .picks { margin-bottom: 10px; } }
+/* 처음 가는 기계의 모델을 받는 동안 */
+.ui .btn[data-busy] { animation: ui-busy 900ms ease-in-out infinite alternate; }
+@keyframes ui-busy { to { opacity: .45; } }

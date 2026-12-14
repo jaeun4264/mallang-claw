@@ -1,19 +1,21 @@
-// 성공률 측정: node tools/winrate.ts [판 수=200] [일꾼=8] [시드=1000]
+// 성공률 측정: node tools/winrate.ts [판 수=200] [일꾼=8] [시드=1000]   다른 기계: MACHINE=box 또는 MACHINE=big
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ClawSim, initPhysics } from '../src/claw/sim.ts';
 import { makeRng } from '../src/core/rng.ts';
-import { GRIP, MACHINE } from '../src/config/balance.ts';
+import { MACHINE, MACHINES } from '../src/config/balance.ts';
+import type { MachineKind } from '../src/config/balance.ts';
 import { play } from './bot.ts';
 // 값을 바꿔 가며 재기: GRIP='{"lift":0.2}' node tools/winrate.ts
-if (process.env.GRIP) Object.assign(GRIP, JSON.parse(process.env.GRIP));
+const KIND = (process.env.MACHINE ?? 'plush') as MachineKind;
+if (process.env.GRIP) Object.assign(MACHINES[KIND].grip, JSON.parse(process.env.GRIP));
 const PLANS = { aimed: { err: 0.008, wait: 3.2 }, novice: { err: 0.045, wait: 0.1, picky: false } };
 export interface Row { plan: string; won: string[]; miss: string | null; target: string; secs: number; bad: number; ms: number; lifted: string | null; part: string | null }
 if (process.send) {
   await initPhysics();
   const [, , seed0, n] = process.argv.map(Number);
   for (let i = 0; i < n; i += 4) {
-    const s = new ClawSim(seed0 + i), rng = makeRng(seed0 + i + 7);
+    const s = new ClawSim(seed0 + i, KIND), rng = makeRng(seed0 + i + 7);
     s.fill();
     for (let k = 0; k < 4 && i + k < n; k++) for (const plan of ['aimed', 'novice'] as const) {
       const t = performance.now(), r = play(s, rng, PLANS[plan]);

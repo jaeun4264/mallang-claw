@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ClawSim, initPhysics } from '../src/claw/sim.ts';
-import { CLAW, DOLLS, MACHINE } from '../src/config/balance.ts';
+import { CLAW, DOLLS, MACHINE, MACHINES } from '../src/config/balance.ts';
 import { makeRng } from '../src/core/rng.ts';
 import { play } from '../tools/bot.ts';
 await initPhysics();
@@ -56,4 +56,19 @@ test('12판 연속: 멈춤, 이탈, 깨진 값이 없고 개수가 유지된다'
 
 test('인형 데이터: 왼쪽과 오른쪽 부위가 대칭이고 부모가 먼저 온다', () => {
   for (const d of DOLLS) d.parts.forEach((p, i) => { if (p.parent !== null) assert.ok(d.parts.findIndex((q) => q.id === p.parent) < i, d.id + p.id); });
+});
+
+for (const kind of ['box', 'big'] as const) test(`${MACHINES[kind].name}: 8판 연속 이탈과 멈춤이 없고 개수가 유지된다`, () => {
+  const s = new ClawSim(21, kind), rng = makeRng(9); s.fill();
+  assert.equal(s.dolls.length, MACHINES[kind].count);
+  for (let k = 0; k < 8; k++) {
+    assert.equal(play(s, rng, { err: 0.01, wait: 0.8 }).hung, false);
+    assert.equal(s.dolls.length, MACHINES[kind].count);
+    for (const d of s.dolls) { const t = d.bodies[0].translation(); assert.ok(Number.isFinite(t.x + t.y + t.z)); assert.ok(Math.abs(t.x) < MACHINE.halfW + 0.02 && Math.abs(t.z) < MACHINE.halfD + 0.02 && t.y > -0.1, `${d.spec.id} ${t.x} ${t.y} ${t.z}`); }
+  }
+});
+
+test('상자를 뽑으면 안의 인형 id가, 대형은 대형 id가 남는다', () => {
+  assert.deepEqual(MACHINES.box.specs.map((d) => d.id), DOLLS.map((d) => d.id));
+  assert.ok(MACHINES.big.specs.every((d) => d.id === 'big_' + d.big!.of));
 });

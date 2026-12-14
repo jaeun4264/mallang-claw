@@ -3,10 +3,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MACHINE } from '../config/balance.ts';
+import { MACHINE, MACHINES } from '../config/balance.ts';
+import type { MachineKind } from '../config/balance.ts';
 import { glbUrl } from './dollMesh.ts';
 
-const { halfW: W, halfD: D, ceilingY: H, chute: C, chuteWallH, binY, baseY } = MACHINE;
+const { halfW: W, halfD: D, ceilingY: H, chute: C, binY, baseY } = MACHINE;
+/** 기계마다 다른 겉모습: 몸체 색, 간판, 뒷벽 */
+const LOOK: Record<MachineKind, { body: string; sign: string; wall: string; top: string; low: string }> = {
+  plush: { body: '#E4533D', sign: '말랑 뽑기방', wall: '말랑', top: '#BFE3DA', low: '#FFE2C4' },
+  box: { body: '#2F8C7C', sign: '인형 상자 뽑기', wall: '상자', top: '#FBE3A0', low: '#FFE2C4' },
+  big: { body: '#E09A1F', sign: '대형 인형 뽑기', wall: '대형', top: '#F6C3B4', low: '#FFF1DC' },
+};
 const rbox = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, r = 0.012) => {
   const g = new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, 3, Math.min(r, (x1 - x0) / 2.01, (y1 - y0) / 2.01, (z1 - z0) / 2.01)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   return g;
@@ -27,6 +34,14 @@ export class MachineView {
   private party = 0;
   private door: THREE.Mesh;
   private doorV = 0;
+  private kind: MachineKind = 'plush';
+  private bodyMats: THREE.MeshStandardMaterial[] = [];
+  private signMats: { map: THREE.Texture | null; needsUpdate: boolean }[] = [];
+  private wallMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+  private chutes = new Map<MachineKind, THREE.Group>();
+  private tex = new Map<string, THREE.Texture>();
+  /** 배출구 통로 자리. 하부장이 여기로 튀어나오면 그리지 않는다 */
+  private holeLo = { value: new THREE.Vector3() }; private holeHi = { value: new THREE.Vector3() };
 
   constructor() {
     const red = new THREE.MeshStandardMaterial({ color: '#E4533D', roughness: 0.32, metalness: 0.05 });
@@ -39,22 +54,18 @@ export class MachineView {
     // 안쪽: 바닥(배출구만 뚫림), 뒷벽, 통로
     const floorTex = canvasTex(256, 256, (c) => { c.fillStyle = '#F7DDB8'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#F2CFA2'; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) c.fillRect(i * 64, j * 64, 64, 64); });
     floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping; floorTex.repeat.set(2.4, 2);
-    add(mergeGeometries([box(C.maxX, W, -0.03, 0, -D, D), box(-W, C.maxX, -0.03, 0, -D, C.minZ)])!, new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 }));
-    const wallTex = canvasTex(1024, 1024, (c) => {
-      const g = c.createLinearGradient(0, 0, 0, 1024); g.addColorStop(0, '#BFE3DA'); g.addColorStop(0.62, '#FFF1DC'); g.addColorStop(1, '#FFE2C4'); c.fillStyle = g; c.fillRect(0, 0, 1024, 1024);
-      // 햇살 무늬
-      c.save(); c.translate(512, 620); c.fillStyle = 'rgba(255,255,255,.34)'; for (let i = 0; i < 18; i++) { c.rotate((Math.PI * 2) / 18); c.beginPath(); c.moveTo(0, 0); c.lineTo(900, -80); c.lineTo(900, 80); c.fill(); } c.restore();
-      c.fillStyle = 'rgba(228,83,61,.9)'; c.beginPath(); c.arc(512, 620, 150, 0, 7); c.fill();
-      c.fillStyle = '#FFF4E0'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 118px ${FONT}`; c.fillText('말랑', 512, 626);
-    });
-    add(box(-W, W, -0.02, H, -D - 0.02, -D), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 }));
-    add(mergeGeometries([box(C.maxX, C.maxX + 0.01, binY, -0.0, C.minZ, D), box(-W, C.maxX, binY, 0, C.minZ - 0.01, C.minZ), box(-W - 0.01, -W, binY, 0, C.minZ, D), box(-W, C.maxX, binY - 0.02, binY, C.minZ, D)])!, new THREE.MeshStandardMaterial({ color: '#8a6f63', roughness: 0.9 }));
-
-    // 배출구 칸막이 (투명 아크릴 + 노란 테두리)
-    const acrylic = new THREE.MeshStandardMaterial({ color: '#bfe9ff', transparent: true, opacity: 0.2, roughness: 0.08, depthWrite: false });
-    add(mergeGeometries([box(C.maxX, C.maxX + 0.012, 0, chuteWallH - 0.008, C.minZ, D), box(-W, C.maxX + 0.012, 0, chuteWallH - 0.008, C.minZ - 0.012, C.minZ)])!, acrylic).receiveShadow = false;
-    add(mergeGeometries([rbox(C.maxX - 0.002, C.maxX + 0.014, chuteWallH - 0.012, chuteWallH, C.minZ - 0.014, D, 0.004), rbox(-W, C.maxX + 0.014, chuteWallH - 0.012, chuteWallH, C.minZ - 0.014, C.minZ + 0.002, 0.004)])!, new THREE.MeshStandardMaterial({ color: '#F9C846', roughness: 0.4 }), true);
-
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 }), duct = new THREE.MeshStandardMaterial({ color: '#8a6f63', roughness: 0.9 });
+    const acrylic = new THREE.MeshStandardMaterial({ color: '#bfe9ff', transparent: true, opacity: 0.2, roughness: 0.08, depthWrite: false }), yellow = new THREE.MeshStandardMaterial({ color: '#F9C846', roughness: 0.4 });
+    // 배출구 크기가 기계마다 달라 바닥, 통로, 칸막이(투명 아크릴 + 노란 테두리)를 따로 만든다
+    for (const kind of ['plush', 'big'] as const) {
+      const { chute: C, chuteWallH } = MACHINES[kind], g = new THREE.Group(); this.group.add(g); this.chutes.set(kind, g);
+      add(mergeGeometries([box(C.maxX, W, -0.03, 0, -D, D), box(-W, C.maxX, -0.03, 0, -D, C.minZ)])!, floorMat, false, g);
+      add(mergeGeometries([box(C.maxX, C.maxX + 0.01, binY, -0.03, C.minZ, D), box(-W, C.maxX, binY, -0.03, C.minZ - 0.01, C.minZ), box(-W - 0.01, -W, binY, 0, C.minZ, D), box(-W, C.maxX, binY - 0.02, binY, C.minZ, D)])!, duct, false, g);
+      add(mergeGeometries([box(C.maxX, C.maxX + 0.012, 0, chuteWallH - 0.008, C.minZ, D), box(-W, C.maxX + 0.012, 0, chuteWallH - 0.008, C.minZ - 0.012, C.minZ)])!, acrylic, false, g).receiveShadow = false;
+      add(mergeGeometries([rbox(C.maxX - 0.002, C.maxX + 0.014, chuteWallH - 0.012, chuteWallH, C.minZ - 0.014, D, 0.004), rbox(-W, C.maxX + 0.014, chuteWallH - 0.012, chuteWallH, C.minZ - 0.014, C.minZ + 0.002, 0.004)])!, yellow, true, g);
+    }
+    this.addBody(red);
+    add(box(-W, W, -0.02, H, -D - 0.02, -D), this.wallMat);
     // 바깥: 기둥, 지붕, 하부장
     const p = 0.034, X = W + p, Z = D + p;
     add(mergeGeometries([
@@ -77,11 +88,8 @@ export class MachineView {
     pane(W * 2, H, 0, H / 2, D + 0.016, 0); pane(D * 2, H, W + 0.016, H / 2, 0, Math.PI / 2); pane(D * 2, H, -W - 0.016, H / 2, 0, -Math.PI / 2);
 
     // 간판
-    const sign = canvasTex(1024, 190, (c) => {
-      c.fillStyle = '#FFF4E0'; c.fillRect(0, 0, 1024, 190); c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 124px ${FONT}`;
-      c.fillStyle = '#1E2A38'; c.fillText('말랑 뽑기방', 518, 106); c.fillStyle = '#E4533D'; c.fillText('말랑 뽑기방', 512, 100);
-    });
-    const signM = add(new THREE.PlaneGeometry(W * 2 - 0.06, 0.142), new THREE.MeshBasicMaterial({ map: sign, toneMapped: false }), false, this.roof);
+    const signMat = new THREE.MeshBasicMaterial({ toneMapped: false }); this.signMats.push(signMat);
+    const signM = add(new THREE.PlaneGeometry(W * 2 - 0.06, 0.142), signMat, false, this.roof);
     signM.position.set(0, H + 0.1, Z + 0.032);
     // 전구
     const pts: [number, number][] = [];
@@ -98,7 +106,7 @@ export class MachineView {
     add(new THREE.CylinderGeometry(0.036, 0.042, 0.01, 28).translate(-0.16, 0.004, 0.01), dark, false, panel);
     this.stick.position.set(-0.16, 0.006, 0.01); panel.add(this.stick);
     add(new THREE.CylinderGeometry(0.006, 0.007, 0.075, 12).translate(0, 0.036, 0), chrome, false, this.stick);
-    add(new THREE.SphereGeometry(0.021, 24, 16).translate(0, 0.08, 0), red, false, this.stick);
+    add(new THREE.SphereGeometry(0.021, 24, 16).translate(0, 0.08, 0), new THREE.MeshStandardMaterial({ color: '#E4533D', roughness: 0.32 }), false, this.stick);
     add(new THREE.CylinderGeometry(0.046, 0.05, 0.012, 32).translate(0.13, 0.004, 0.01), chrome, false, panel);
     this.button = add(new THREE.SphereGeometry(0.038, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.62, 1), new THREE.MeshStandardMaterial({ color: '#F9C846', roughness: 0.25, emissive: '#F9A826', emissiveIntensity: 0.25 }), false, panel);
     this.button.position.set(0.13, 0.008, 0.01);
@@ -110,6 +118,7 @@ export class MachineView {
 
     this.buildStreet();
     this.setBulbs(0);
+    this.setKind('plush');
     const u = glbUrl('cabinet');
     if (u) new GLTFLoader().loadAsync(u).then(({ scene }) => {
       shell.visible = false;
@@ -132,6 +141,14 @@ export class MachineView {
           this.stick.add(o);
         }
       }
+      // 몸체 색과 간판은 기계마다 바뀐다. 조이스틱과 버튼은 늘 토마토색
+      for (const o of [...parts('stick'), ...parts('button')]) o.material = (o.material as THREE.Material).clone();
+      for (const o of meshes) {
+        const m = o.material as THREE.MeshStandardMaterial;
+        if (m.map) { if (!this.signMats.includes(m)) { this.glbSign = m.map; this.signMats.push(m); } }
+        else if (o.name.startsWith('frame_') || o.name.startsWith('roof_')) { if (m.color.r > 0.6 && m.color.g < 0.2 && !this.bodyMats.includes(m)) this.addBody(m); }
+      }
+      this.setKind(this.kind);
       const button = parts('button')[0];
       if (button instanceof THREE.Mesh) {
         this.button = button;
@@ -139,6 +156,47 @@ export class MachineView {
         button.position.y = 0.008;
       }
     }).catch((e) => console.warn('cabinet.glb를 읽지 못했습니다', e));
+  }
+
+  private addBody(m: THREE.MeshStandardMaterial) {
+    this.bodyMats.push(m);
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { uHoleLo: this.holeLo, uHoleHi: this.holeHi });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n varying vec3 vHole;').replace('#include <project_vertex>', '#include <project_vertex>\n vHole = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec3 vHole; uniform vec3 uHoleLo, uHoleHi;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (all(greaterThan(vHole, uHoleLo)) && all(lessThan(vHole, uHoleHi))) discard;');
+    };
+    m.needsUpdate = true;
+  }
+  private glbSign: THREE.Texture | null = null;
+  /** 그림은 처음 쓸 때 한 번만 그린다 */
+  private cached(key: string, make: () => THREE.Texture) { let t = this.tex.get(key); if (!t) this.tex.set(key, (t = make())); return t; }
+  setKind(kind: MachineKind) {
+    this.kind = kind;
+    const k = LOOK[kind];
+    for (const [n, g] of this.chutes) g.visible = n === (kind === 'big' ? 'big' : 'plush');
+    const ch = MACHINES[kind].chute;
+    this.holeLo.value.set(ch.minX - 0.001, binY, ch.minZ - 0.001); this.holeHi.value.set(ch.maxX + 0.001, 0.01, D - 0.003);
+    for (const m of this.bodyMats) m.color.set(k.body);
+    this.wallMat.map = this.cached('wall' + kind, () => canvasTex(1024, 1024, (c) => {
+      const g = c.createLinearGradient(0, 0, 0, 1024); g.addColorStop(0, k.top); g.addColorStop(0.62, '#FFF1DC'); g.addColorStop(1, k.low); c.fillStyle = g; c.fillRect(0, 0, 1024, 1024);
+      // 햇살 무늬
+      c.save(); c.translate(512, 620); c.fillStyle = 'rgba(255,255,255,.34)'; for (let i = 0; i < 18; i++) { c.rotate((Math.PI * 2) / 18); c.beginPath(); c.moveTo(0, 0); c.lineTo(900, -80); c.lineTo(900, 80); c.fill(); } c.restore();
+      c.globalAlpha = 0.9; c.fillStyle = k.body; c.beginPath(); c.arc(512, 620, 150, 0, 7); c.fill(); c.globalAlpha = 1;
+      c.fillStyle = '#FFF4E0'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 118px ${FONT}`; c.fillText(k.wall, 512, 626);
+    }));
+    this.wallMat.needsUpdate = true;
+    this.signMats.forEach((m, i) => {
+      // GLB 간판 그림은 '말랑 뽑기방'이다. 다른 기계는 같은 자리에 새로 그린다 (GLB는 그림 위아래가 반대)
+      m.map = i > 0 && kind === 'plush' && this.glbSign ? this.glbSign : this.cached(`sign${kind}${i > 0}`, () => {
+        const t = canvasTex(1024, i > 0 ? 160 : 190, (c) => {
+          const h = c.canvas.height; c.fillStyle = '#FFF4E0'; c.fillRect(0, 0, 1024, h); c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 118px ${FONT}`;
+          c.fillStyle = '#1E2A38'; c.fillText(k.sign, 518, h / 2 + 11); c.fillStyle = k.body; c.fillText(k.sign, 512, h / 2 + 5);
+        });
+        if (i > 0 && this.glbSign) { const s = this.glbSign; t.flipY = !s.flipY; t.wrapS = s.wrapS; t.wrapT = s.wrapT; t.repeat.copy(s.repeat); t.offset.copy(s.offset); t.channel = s.channel; }
+        return t;
+      });
+      m.needsUpdate = true;
+    });
   }
 
   private buildStreet() {

@@ -5,7 +5,7 @@ import {DOLLS} from '../src/config/balance.ts'
 const {sin,cos,PI,abs,hypot}=Math, V=T.Vector3
 const pow=(x,n)=>Math.sign(x)*abs(x)**n
 const ink='#351f27', pink='#f79092'
-export function doll(id){
+export function doll(id,large=false){
  const spec=DOLLS.find(d=>d.id===id)
  const {main:M,belly:B,accent:A}=spec.colors
  const cloth=[], beads=[], canvas=document.createElement('canvas')
@@ -16,6 +16,10 @@ export function doll(id){
  // 두 큰 원단 조각과 작은 부속을 한 장에 배치한다. 좌표는 cm.
  let big=0,mid=0,small=0
  function piece(center,r,paint=M,n=12,h=9,warp=null,exp=.88,slot=1){
+  if(large){
+   n=4*Math.round(n*1.45/4)
+   h=Math.round(h*1.45)
+  }
   const size=[512,256,128][slot]
   const k=slot===0?big++:slot===1?mid++:small++
   const ox=k%(1024/size)*size,oy=(slot===0?0:slot===1?512:768)+Math.floor(k*size/1024)*size
@@ -23,6 +27,14 @@ export function doll(id){
   const point=(u,v)=>{
    const a=(u-.5)*2*PI,b=v*PI,t=pow(cos(b),exp),s=pow(sin(b),exp)
    let p=[s*pow(sin(a),exp)*r[0],t*r[1],s*pow(cos(a),exp)*r[2]]
+   if(large){
+    // 관절 뿌리와 앉은 면에 얕은 주름을 모은다.
+    const fold=Math.exp(-((t+.63)**2)/.024)
+    const pinch=1-fold*(.036+.027*cos(5*a))-.012*sin(3*a)*s
+    p[0]*=pinch
+    p[2]*=pinch
+    if(slot===0&&t<-.8)p[1]+=r[1]*(t+.8)**2*1.3
+   }
    if(warp)p=warp(...p,t)
    return [p[0]+center[0],p[1]+center[1],p[2]+center[2]]
   }
@@ -53,18 +65,41 @@ export function doll(id){
    let color=typeof paint==='function'?paint(x,y,z,u,v):paint
    if(!rgb.has(color))rgb.set(color,color.slice(1).match(/../g).map(c=>parseInt(c,16)))
    const seam=abs(abs(u-.5)-.25)*size
-   const thread=seam<1.25&&j%9<6
+   const thread=large?seam<1.8&&j%12<8:seam<1.25&&j%9<6
    const fuzz=(random()+random()-1)*19+3*sin(i*2+j*.6)
    const idx=4*(j*size+i)
-   for(let c=0;c<3;c++)im.data[idx+c]=rgb.get(color)[c]*(thread?.64:seam<2.1?.92:1)+fuzz
+   const relief=large?1-.18*Math.exp(-seam*seam/12)+.075*Math.exp(-((seam-4)**2)/4):1
+   for(let c=0;c<3;c++)im.data[idx+c]=rgb.get(color)[c]*(thread?.64:seam<2.1?.92:1)*relief+fuzz
    im.data[idx+3]=255
   }
   ctx.putImageData(im,ox,oy)
+  if(large){
+   ctx.save()
+   ctx.beginPath();ctx.rect(ox,oy,size,size);ctx.clip()
+   for(const tint of ['#49213516','#fff8dd26']){
+    ctx.strokeStyle=tint;ctx.lineWidth=.85
+    for(let batch=0;batch<size;batch++){
+     ctx.beginPath()
+     for(let j=0;j<size/7;j++){
+      const x=random()*size,y=random()*size
+      const dx=1.7*sin(x/22+y/31)+random()*2-1
+      ctx.moveTo(ox+x,oy+y)
+      ctx.quadraticCurveTo(ox+x+dx,oy+y+2,ox+x+dx*.7,oy+y+3+random()*4)
+     }
+     ctx.stroke()
+    }
+   }
+   ctx.restore()
+  }
  }
  const both=fn=>[-1,1].forEach(fn)
  const oval=(x,y,w,h)=>hypot(x/w,y/h)<1
  const patch=(x,y,w,h,color)=>{
   const t=hypot(x/w,y/h)
+  if(large&&abs(t-.91)<.032){
+   const phase=Math.atan2(y/h,x/w)*36
+   return sin(phase)>.05?(cos(phase)>0?'#b97860':'#d79979'):'#fff4d6'
+  }
   if(abs(t-.93)<.022&&sin(Math.atan2(y/h,x/w)*26)>-.3)return '#c48a73'
   return t<1?color:null
  }
@@ -191,6 +226,11 @@ export function doll(id){
  group.add(mesh,new T.Mesh(mergeGeometries(beads),new T.MeshStandardMaterial({vertexColors:true,roughness:.15})))
  const bounds=new T.Box3()
  for(const p of spec.parts)for(const c of p.shapes)for(const e of [c.a,c.b])for(const sign of [-1,1])bounds.expandByPoint(new V(...e).addScalar(sign*(c.r+.0035)))
+ if(large){
+  const center=bounds.getCenter(new V()).multiplyScalar(1.55)
+  const size=bounds.getSize(new V()).subScalar(.007).multiplyScalar(1.55).addScalar(.007)
+  bounds.setFromCenterAndSize(center,new V(...size.toArray().map(v=>Math.round(v*1000+1e-7)/1000)))
+ }
  const box=new T.Box3().setFromObject(group),scale=bounds.getSize(new V()).divide(box.getSize(new V()))
  for(const m of group.children)m.geometry.translate(...box.getCenter(new V()).negate()).scale(...scale).translate(...bounds.getCenter(new V()))
  return group
