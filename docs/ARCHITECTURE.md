@@ -8,12 +8,13 @@ config/balance.ts ─→ claw/sim.ts (물리, 화면 모름) ─events→ main.t
 - 약속은 `src/core/types.ts` (이벤트 `GameEvent`, UI 손잡이 `GameApi`, 저장 `SaveData`)
 - import에는 `.ts` 확장자를 쓴다. `enum`, 생성자 매개변수 속성 같은 변환 문법은 쓰지 않는다
 - 물리는 1/60초 고정, 화면은 보간
+- 솜, 금색, 주문, 도장 규칙은 `src/core/progress.ts`(순수 함수)에만 있다. 저장소, 서버 검사, UI가 함께 쓴다. `cheer`와 `progress` 이벤트는 물리가 아니라 `main.ts`가 낸다
 
 ## 각 모듈이 내보낼 것
 | 파일 | 내보내기 |
 |---|---|
 | `src/ui/ui.ts` | `mountUI(root: HTMLElement, api: GameApi): void` (CSS는 `src/ui/ui.css`를 import) |
-| `src/audio/audio.ts` | `createAudio(): AudioOut` — `{ unlock(): void; handle(e: GameEvent): void; frame(m: { moving: number; winch: number; swing: number }): void; setVolume(sound: number, music: number): void; ui(kind: 'tap' \| 'coin' \| 'open' \| 'close'): void }` |
+| `src/audio/audio.ts` | `createAudio(): AudioOut` — `{ unlock(): void; handle(e: GameEvent): void; frame(m: { moving: number; winch: number; swing: number; beat?: number \| null }): void; setVolume(sound: number, music: number): void; ui(kind: 'tap' \| 'coin' \| 'open' \| 'close'): void }` |
 | `shared/api.ts`, `server/main.ts` | 아래 API |
 
 UI 버튼 소리는 UI가 `root.dispatchEvent(new CustomEvent('ui-sound', { detail: 'tap' }))`로 알린다. main.ts가 소리에 연결한다.

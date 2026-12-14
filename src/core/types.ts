@@ -1,5 +1,6 @@
 // 모듈 사이의 약속. 물리(claw)는 이벤트를 내고, UI와 소리는 듣기만 한다.
-import type { MachineKind } from '../config/balance.ts';
+import type { LightTheme, MachineKind } from '../config/balance.ts';
+import type { RoundReport } from './progress.ts';
 
 export type Phase =
   | 'idle'      // 코인 대기
@@ -24,21 +25,42 @@ export type GameEvent =
   /** 다 오므린 뒤 닿아 있는 인형 (없으면 doll이 null) */
   | { type: 'grab'; doll: string | null; parts: string[] }
   /** 인형이 실제로 들리기 시작함 */
-  | { type: 'lifted'; doll: string; part: string }
+  | { type: 'lifted'; doll: string; part: string; gold?: boolean }
   /** 발에서 미끄러지는 중. 초당 최대 8번 */
   | { type: 'slip'; speed: number }
   | { type: 'topBump' }
-  | { type: 'dropped'; doll: string; stage: MissStage }
+  | { type: 'dropped'; doll: string; stage: MissStage; gold?: boolean; /** 놓친 자리에서 배출구까지 (m) */ gap?: number }
   /** 인형이 바닥, 벽, 다른 인형에 떨어져 부딪침 */
   | { type: 'thud'; strength: number }
   /** 배출구로 들어감 */
-  | { type: 'won'; doll: string }
-  | { type: 'roundEnd'; won: string[]; miss: MissStage | null; part: string | null };
+  | { type: 'won'; doll: string; gold?: boolean }
+  | { type: 'roundEnd'; won: string[]; miss: MissStage | null; part: string | null }
+  // 아래 둘은 물리가 아니라 main.ts가 낸다
+  /** 당첨 연출 세기. 한 판에 여러 개면 더 세질 때만 다시 온다 */
+  | { type: 'cheer'; level: 1 | 2 | 3 }
+  /** roundEnd 바로 뒤: 솜, 주문, 금색, 조명 소식. turned는 금색이 된 인형 id */
+  | { type: 'progress'; report: RoundReport; turned: string[]; newLight: LightTheme | null; coinsFull: boolean };
 
 export interface InputState {
   /** -1~1. x: 오른쪽이 +, z: 앞(플레이어 쪽)이 + */
   x: number; z: number;
 }
+
+/** 솜, 금색, 주문. 규칙은 core/progress.ts */
+export interface Progress {
+  cotton: number;
+  /** 인형 id → 금색으로 뽑은 횟수 */
+  gold: Record<string, number>;
+  /** 기계마다 지금 들어 있는 금색 수 */
+  golden: Record<MachineKind, number>;
+  orders: { id: string; n: number }[];
+  nextOrder: number;
+  /** 마지막으로 주문을 바꿨을 때의 plays */
+  skippedAt: number;
+  ordersDone: number;
+}
+/** 한 판에서 일어난 일 */
+export interface RoundFacts { machine: MachineKind; won: string[]; miss: MissStage | null; lifts: { doll: string; part: string }[]; /** 꼭대기를 지나서도 들고 있었나 */ carried: boolean }
 
 /** 도감과 코인. 로컬 저장과 서버가 같은 모양을 쓴다. */
 export interface SaveData {
@@ -54,9 +76,11 @@ export interface SaveData {
   wins: number;
   streak: number;
   bestStreak: number;
+  /** 없는 저장은 이 기능이 생기기 전 것이다. Store가 읽을 때 채운다 */
+  progress?: Progress;
 }
 
-export interface Settings { sound: number; music: number; haptics: boolean; reducedMotion: boolean; /** 조준 레이저 */ laser: boolean; /** 마지막으로 하던 기계 */ machine: MachineKind }
+export interface Settings { sound: number; music: number; haptics: boolean; reducedMotion: boolean; /** 조준 레이저 */ laser: boolean; /** 마지막으로 하던 기계 */ machine: MachineKind; /** 고른 기계 조명 (LIGHTS의 id) */ light: string }
 export type ViewMode = 'front' | 'left' | 'right' | 'top';
 
 /** main.ts가 UI에 넘기는 손잡이. UI는 이것 말고 게임을 직접 건드리지 않는다. */
@@ -76,6 +100,8 @@ export interface GameApi {
   /** 더미를 새로 채운다 (idle일 때만) */
   reshuffle(): boolean;
   claimBonus(): number;
+  /** 이 자리의 주문을 다음 것으로. 한 판에 한 번 */
+  skipOrder(slot: number): boolean;
   save(): SaveData;
   onSave(cb: (s: SaveData) => void): () => void;
   settings(): Settings;

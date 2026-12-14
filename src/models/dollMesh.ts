@@ -3,11 +3,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BIG_DOLLS, DOLLS } from '../config/balance.ts';
+import { BIG_DOLLS, DOLLS, GOLD } from '../config/balance.ts';
 import type { Capsule, DollSpec } from '../config/balance.ts';
 import { LOOKS } from './looks.ts';
 import type { Look } from './looks.ts';
 import { plushify, plushMaterial } from './plush.ts';
+import { goldMaterial, Sparkle } from './gold.ts';
 
 /** 천 두께: 보이는 표면이 충돌 모양보다 이만큼 나온다. 집게가 이만큼 파고들어 눌린 듯 보인다 */
 const FLUFF = 0.0035;
@@ -229,14 +230,20 @@ export class DollView {
   private sphere: THREE.Sphere;
   private scale: THREE.Vector3;
   readonly asset: DollAsset;
-  constructor(asset: DollAsset) {
+  /** 금색이면 이 인형만 쓰는 재질과 반짝이 */
+  private goldMats: THREE.MeshStandardMaterial[] = [];
+  private sparkle: Sparkle | null = null;
+  private born = -1;
+  constructor(asset: DollAsset, gold = false) {
     this.asset = asset;
+    const mat = (m: THREE.Material, plush: boolean) => { if (!gold) return m; const g = goldMaterial(m, plush); if (g !== m) this.goldMats.push(g as THREE.MeshStandardMaterial); return g; };
+    if (gold) { this.sparkle = new Sparkle(asset.spec.big?.scale ?? 1); this.group.add(this.sparkle.points); }
     this.scale = new THREE.Vector3().setScalar(asset.spec.big?.scale ?? 1);
     this.sphere = new THREE.Sphere(new THREE.Vector3(), 0.24 * this.scale.x);
     this.bones = asset.spec.parts.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b; });
     const sk = new THREE.Skeleton(this.bones, asset.restInv);
     for (const l of asset.layers) {
-      const m = new THREE.SkinnedMesh(l.geo, l.mat);
+      const m = new THREE.SkinnedMesh(l.geo, l.geo.getAttribute('gloss') ? mat(l.mat, true) : l.mat);
       m.bindMode = THREE.DetachedBindMode;
       m.bind(sk, new THREE.Matrix4());
       m.castShadow = m.receiveShadow = true;
@@ -244,7 +251,7 @@ export class DollView {
       this.group.add(m);
     }
     for (const l of asset.rigid ?? []) {
-      const mesh = new THREE.Mesh(l.geo, l.mat);
+      const mesh = new THREE.Mesh(l.geo, mat(l.mat, !!l.geo.getAttribute('gloss')));
       mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
       mesh.castShadow = mesh.receiveShadow = l.shadow;
       this.rigid.push({ mesh, inv: l.inv });
@@ -255,7 +262,15 @@ export class DollView {
     const m = this.bones[i].matrixWorld.compose(p, q, this.scale);
     if (i === 0) { this.sphere.center.copy(p); for (const r of this.rigid) r.mesh.matrixWorld.multiplyMatrices(m, r.inv); }
   }
+  /** 매 프레임: 반짝이를 돌리고, 막 금색이 됐으면 번쩍인다 */
+  shine(t: number, reduced: boolean, flash: boolean) {
+    if (!this.sparkle) return;
+    if (this.born < 0) this.born = flash && !reduced ? t : -1e9;
+    const k = (t - this.born) / GOLD.turnSeconds, lit = k >= 1 ? 1 : k < 0.35 ? (k / 0.35) * 3 : 3 - 2 * ((k - 0.35) / 0.65);
+    for (const m of this.goldMats) m.emissiveIntensity = GOLD.glowPower * lit;
+    this.sparkle.update(this.sphere.center, t, !reduced);
+  }
   /** 물리 없이 기본 자세로 (도감, 결과 화면) */
   rest() { this.asset.spec.parts.forEach((p, i) => this.setBone(i, new THREE.Vector3(...p.joint), new THREE.Quaternion())); }
-  dispose() { this.group.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose(); }); }
+  dispose() { for (const m of this.goldMats) m.dispose(); this.sparkle?.dispose(); this.group.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose(); }); }
 }

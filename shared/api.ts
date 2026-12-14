@@ -1,6 +1,7 @@
 // 서버와 화면이 같이 쓰는 API 타입과 저장 검사. node 전용 모듈을 import하지 않는다.
 import type { SaveData } from '../src/core/types.ts';
 import { COLLECTIBLES, ECONOMY } from '../src/config/balance.ts';
+import { normalizeProgress } from '../src/core/progress.ts';
 
 export interface HealthResponse { ok: true }
 export interface CreatePlayerResponse { id: string; token: string }
@@ -28,7 +29,7 @@ export function repairSave(raw: unknown): SaveData | null {
   const collection: Record<string, number> = {};
   for (const [k, v] of c) if (DOLL_IDS.has(k) && n(v, 0, MAX_COUNT) > 0) collection[k] = n(v, 0, MAX_COUNT);
   const plays = n(o.plays, 0, MAX_COUNT), bestStreak = n(o.bestStreak, 0, MAX_COUNT);
-  return parseSave({ version: 1, coins: n(o.coins, ECONOMY.startCoins, ECONOMY.maxCoins), refillAt: 0, bonusDay: typeof o.bonusDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.bonusDay) ? o.bonusDay : '', collection, plays, wins: Math.min(plays, n(o.wins, 0, MAX_COUNT)), streak: Math.min(bestStreak, n(o.streak, 0, MAX_COUNT)), bestStreak });
+  return parseSave({ version: 1, coins: n(o.coins, ECONOMY.startCoins, ECONOMY.maxCoins), refillAt: 0, bonusDay: typeof o.bonusDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.bonusDay) ? o.bonusDay : '', collection, plays, wins: Math.min(plays, n(o.wins, 0, MAX_COUNT)), streak: Math.min(bestStreak, n(o.streak, 0, MAX_COUNT)), bestStreak, progress: o.progress });
 }
 
 /** 모양, 범위, 인형 id를 검사한다. 통과하면 알려진 필드만 복사해 돌려준다. */
@@ -51,5 +52,7 @@ export function parseSave(raw: unknown): SaveData | null {
   return {
     version: 1, coins: o.coins, refillAt: o.refillAt, bonusDay: o.bonusDay, collection,
     plays: o.plays, wins: o.wins, streak: o.streak, bestStreak: o.bestStreak,
+    // 새 필드가 깨졌다고 코인과 도감까지 버리지 않는다
+    ...(o.progress === undefined ? {} : { progress: normalizeProgress(o.progress) }),
   };
 }

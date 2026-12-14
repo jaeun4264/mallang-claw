@@ -324,3 +324,100 @@ export const MACHINES: Record<MachineKind, MachineConfig> = {
 
 /** 기계에 채울 때의 비율 (희귀도별 가중치) */
 export const RARITY_WEIGHT: Record<Rarity, number> = { common: 6, rare: 3, legend: 1.2 };
+
+// ───────────────────────── 한 판 더: 솜, 금색 인형, 손님 주문, 도장 (규칙은 docs/GDD.md "한 판 더")
+// 여기 있는 값은 집게 힘과 성공률을 바꾸지 않는다.
+
+/** 판이 끝날 때 받는 솜. 멀리 갈수록 많다. 키는 core/types.ts의 MissStage와 won(성공) */
+export const COTTON = {
+  /** 이만큼 모이면 앞에 선 기계의 인형 하나가 금색이 된다 */
+  need: 15,
+  /** 처음 시작할 때와 이 기능이 없던 저장을 읽을 때의 값 */
+  start: 8,
+  gain: { empty: 1, touch: 1, lift: 2, top: 3, return: 4, chute: 5, won: 2 },
+  /** 남은 솜이 이 값 이하면 결과 카드에 "금색 인형까지 솜 N"을 보인다 */
+  nearly: 3,
+} as const;
+
+export const GOLD = {
+  /** 한 기계에 동시에 있을 수 있는 금색 인형 수 */
+  max: { plush: 3, box: 3, big: 1 } as Record<MachineKind, number>,
+  /** 금색이 이미 최대일 때 솜이 가득 차면 대신 받는 코인 */
+  overflowCoins: 2,
+  /** 고르는 점수 = 몸통 높이(m) + 아직 금색으로 못 뽑은 종류면 이 값 */
+  newBonus: 0.04,
+  /** 몸통이 이보다 높으면 아직 떨어지는 중이라 고르지 않는다 (m) */
+  maxY: 0.45,
+  /** 천에 입히는 색, 스스로 내는 빛과 세기. 화면 톤매핑이 노랑을 옅게 만들어 일부러 진하게 둔다 */
+  tint: '#F0A012', glow: '#E08A00', glowPower: 0.16,
+  /** 금색으로 변하는 연출 길이 (초) */
+  turnSeconds: 0.9,
+} as const;
+
+/** play: 판을 끝냄, lift: 들어 올림, carry: 꼭대기를 지나서도 들고 있음 (셋 다 한 판에 최대 1), win: 뽑은 개수 */
+export type OrderGoal = 'play' | 'lift' | 'carry' | 'win';
+export interface OrderSpec {
+  id: string;
+  text: string;
+  goal: OrderGoal;
+  count: number;
+  /** 보상. 둘 중 하나만 적는다 */
+  coins?: number;
+  cotton?: number;
+  /** 이 기계에서 한 것만 센다 */
+  machine?: MachineKind;
+  /** 기본 인형 id. 상자 속 인형과 대형도 같은 종류로 센다 */
+  doll?: string;
+  /** 들어 올린 순간 잡은 부위 이름이 이 글자로 끝나야 한다 */
+  part?: string;
+}
+/** 동시에 받는 주문 수 */
+export const ORDER_SLOTS = 3;
+/** 앞에서부터 차례로 나오고 끝까지 가면 ORDER_LOOP_FROM으로 돌아간다. 기한은 없다 */
+export const ORDERS: OrderSpec[] = [
+  { id: 'play3', text: '3판 해 보기', goal: 'play', count: 3, cotton: 3 },
+  { id: 'lift1', text: '아무 인형이나 들어 올리기', goal: 'lift', count: 1, coins: 1 },
+  { id: 'carry1', text: "꼭대기 '턱'을 버티고 옮기기", goal: 'carry', count: 1, coins: 2 },
+  // 여기부터 되풀이된다 (ORDER_LOOP_FROM)
+  { id: 'bear', text: '몽글곰 들어 올리기', goal: 'lift', count: 2, cotton: 3, doll: 'bear' },
+  { id: 'win2', text: '아무거나 뽑기', goal: 'win', count: 2, coins: 1 },
+  { id: 'head3', text: '머리를 잡고 들어 올리기', goal: 'lift', count: 3, cotton: 4, part: '머리' },
+  { id: 'lift8', text: '아무 인형이나 들어 올리기', goal: 'lift', count: 8, coins: 2 },
+  { id: 'box3', text: '상자 뽑기에서 들어 올리기', goal: 'lift', count: 3, coins: 1, machine: 'box' },
+  { id: 'penguin', text: '뒤뚱펭 들어 올리기', goal: 'lift', count: 2, cotton: 3, doll: 'penguin' },
+  { id: 'carry4', text: "꼭대기 '턱'을 버티고 옮기기", goal: 'carry', count: 4, coins: 1 },
+  { id: 'whale', text: '둥실고래 들어 올리기', goal: 'lift', count: 2, cotton: 3, doll: 'whale' },
+  { id: 'play10', text: '10판 해 보기', goal: 'play', count: 10, coins: 2 },
+  { id: 'big2', text: '대형 뽑기에서 들어 올리기', goal: 'lift', count: 2, coins: 1, machine: 'big' },
+  { id: 'ear1', text: '늘어진 토끼의 귀를 잡고 들어 올리기', goal: 'lift', count: 1, cotton: 5, doll: 'bunny', part: '귀' },
+  { id: 'win4', text: '아무거나 뽑기', goal: 'win', count: 4, coins: 2 },
+  { id: 'elephant', text: '코코끼리 들어 올리기', goal: 'lift', count: 2, cotton: 3, doll: 'elephant' },
+  { id: 'carry6', text: "꼭대기 '턱'을 버티고 옮기기", goal: 'carry', count: 6, cotton: 5 },
+  { id: 'boxwin', text: '상자 뽑기에서 뽑기', goal: 'win', count: 2, cotton: 5, machine: 'box' },
+  { id: 'star', text: '꼬마 별똥이 들어 올리기', goal: 'lift', count: 2, cotton: 5, doll: 'star' },
+];
+/** 끝까지 간 뒤 돌아가는 자리. 앞의 세 개는 처음 한 번만 나온다 */
+export const ORDER_LOOP_FROM = 3;
+
+/** 도장 = 뽑은 종류 수 + 금색으로 뽑은 종류 수 (보통 10 + 대형 10, 두 벌). 모이면 기계 조명이 열린다 */
+export interface LightTheme { id: string; name: string; need: number; /** 전구에 번갈아 칠하는 색 */ bulbs: string[]; /** 조준점과 레이저 색 */ laser: string }
+export const LIGHTS: LightTheme[] = [
+  { id: 'base', name: '골목 노랑', need: 0, bulbs: ['#FFF4E0', '#F9C846'], laser: '#FF2F2F' },
+  { id: 'mint', name: '박하사탕', need: 3, bulbs: ['#FFF4E0', '#7CC6B2'], laser: '#19E3B1' },
+  { id: 'tomato', name: '떡볶이집', need: 7, bulbs: ['#FFF4E0', '#E4533D'], laser: '#FF6A3D' },
+  { id: 'berry', name: '딸기우유', need: 12, bulbs: ['#FFF4E0', '#F2A0AE'], laser: '#FF5FA2' },
+  { id: 'night', name: '새벽 편의점', need: 18, bulbs: ['#DCE6F2', '#4FA3B8'], laser: '#35C8FF' },
+  { id: 'citrus', name: '귤 상자', need: 25, bulbs: ['#F6A13A', '#7DBB62'], laser: '#B6F03A' },
+  { id: 'party', name: '생일 파티', need: 32, bulbs: ['#E4533D', '#F9C846', '#7CC6B2', '#F2A0AE'], laser: '#FFD21F' },
+  { id: 'gold', name: '황금 뽑기방', need: 40, bulbs: ['#F9C846', '#FFD76A', '#FFF0B5'], laser: '#FFC400' },
+];
+
+/** 당첨 연출 세기. 1 흔함, 2 희귀 또는 처음 뽑은 인형, 3 전설·금색·한 번에 2개 이상. 해당하는 것 중 가장 높은 것 */
+export const CHEER = {
+  1: { seconds: 0.9, confetti: 24, shake: 0.004 },
+  2: { seconds: 1.6, confetti: 60, shake: 0.008 },
+  3: { seconds: 2.6, confetti: 120, shake: 0.014 },
+} as const;
+
+/** 들고 있는 동안의 두근거림. 소리 간격 (초): 올라갈 때 / 옮기기 시작할 때 → 배출구 바로 앞 */
+export const TENSION = { liftBeat: 0.85, carryBeatFar: 0.62, carryBeatNear: 0.36, musicDuck: 0.4, duckSeconds: 0.25 } as const;

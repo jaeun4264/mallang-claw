@@ -2,11 +2,13 @@
 import { COLLECTIBLES } from '../config/balance.ts';
 import type { MachineKind } from '../config/balance.ts';
 import type { GameApi, GameEvent, MissStage, Phase, SaveData, Settings, ViewMode } from '../core/types.ts';
+import { applyRound, normalizeProgress, skipOrder } from '../core/progress.ts';
+import { LIGHTS } from '../config/balance.ts';
 import { mountUI } from './ui.ts';
 
 const q = new URLSearchParams(location.search);
-const save: SaveData = { version: 1, coins: 7, refillAt: Date.now() + 41_000, bonusDay: '', collection: { bear: 3, bunny: 1, star: 1 }, plays: 5, wins: 5, streak: 0, bestStreak: 2 };
-const settings: Settings = { sound: 0.7, music: 0.4, haptics: true, reducedMotion: false, laser: true, machine: 'plush' };
+const save: SaveData = { version: 1, coins: 7, refillAt: Date.now() + 41_000, bonusDay: '', collection: { bear: 3, bunny: 1, star: 1 }, plays: 5, wins: 5, streak: 3, bestStreak: 3, progress: normalizeProgress({ cotton: Number(q.get('cotton') ?? 8), gold: { bear: 1 } }) };
+const settings: Settings = { sound: 0.7, music: 0.4, haptics: true, reducedMotion: false, laser: true, machine: 'plush', light: 'base' };
 let machine: MachineKind = (q.get('machine') as MachineKind | null) ?? 'plush';
 let phase: Phase = 'idle', timeLeft = 30, grip = 0, view: ViewMode = 'front';
 let input = { x: 0, z: 0 };
@@ -36,15 +38,19 @@ function thumbnail(id: string): string {
 }
 
 function finish() {
+  setPhase('judge');
   const doll = q.get('doll') ?? 'bear';
   if (outcome === 'win') {
     save.collection[doll] = (save.collection[doll] ?? 0) + 1;
-    emit({ type: 'won', doll });
+    emit({ type: 'won', doll, gold: q.has('gold') });
     pushSave();
     emit({ type: 'roundEnd', won: [doll], miss: null, part: 'head' });
   } else {
     emit({ type: 'roundEnd', won: [], miss: outcome as MissStage, part: outcome === 'empty' ? null : 'earL' });
   }
+  const report = applyRound(save.progress!, { machine, won: outcome === 'win' ? [doll] : [], miss: outcome === 'win' ? null : outcome as MissStage, lifts: [{ doll, part: '머리' }], carried: q.has('carry') });
+  save.coins += report.coins; pushSave();
+  emit({ type: 'progress', report, turned: report.turns ? ['penguin'] : [], newLight: q.has('light') ? LIGHTS[2] : null, coinsFull: false });
   setPhase('idle');
 }
 function runDrop() {
@@ -78,6 +84,7 @@ const api: GameApi = {
   async setMachine(k) { if (phase !== 'idle') return false; machine = k; return true; },
   reshuffle: () => phase === 'idle',
   claimBonus() { if (save.bonusDay === new Date().toDateString()) return 0; save.bonusDay = '2000-01-01'; save.coins += 5; pushSave(); return 5; },
+  skipOrder(i) { const ok = skipOrder(save.progress!, i, save.plays); if (ok) pushSave(); return ok; },
   save: () => ({ ...save, collection: { ...save.collection } }),
   onSave: (cb) => { saveSubs.add(cb); return () => saveSubs.delete(cb); },
   settings: () => ({ ...settings }),
@@ -96,21 +103,23 @@ const click = (sel: string) => (document.querySelector(sel) as HTMLElement | nul
 const key = (code: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
 const scenarios: Record<string, () => void> = {
   start: () => {},
-  idle: () => click('.start button'),
-  aim: () => { click('.start button'); api.startRound(); },
-  lower: () => { click('.start button'); api.startRound(); api.drop(); },
-  grip: () => { click('.start button'); api.startRound(); phase = 'lift'; grip = 0.76; emit({ type: 'phase', phase: 'lift', prev: 'close' }); },
+  idle: () => click('.start .btn-tomato'),
+  aim: () => { click('.start .btn-tomato'); api.startRound(); },
+  lower: () => { click('.start .btn-tomato'); api.startRound(); api.drop(); },
+  grip: () => { click('.start .btn-tomato'); api.startRound(); phase = 'lift'; grip = 0.76; emit({ type: 'phase', phase: 'lift', prev: 'close' }); },
   gripLow: () => { scenarios.grip(); grip = 0.3; },
-  win: () => { click('.start button'); outcome = 'win'; api.startRound(); finish(); },
-  winnew: () => { click('.start button'); outcome = 'win'; save.collection = {}; api.startRound(); q.set('doll', 'star'); finish(); },
-  winrare: () => { click('.start button'); outcome = 'win'; api.startRound(); q.set('doll', 'whale'); finish(); },
-  miss: () => { click('.start button'); outcome = 'lift'; api.startRound(); finish(); },
-  missTop: () => { click('.start button'); outcome = 'top'; api.startRound(); finish(); },
-  missEmpty: () => { click('.start button'); outcome = 'empty'; api.startRound(); finish(); },
-  nocoin: () => { click('.start button'); save.coins = 0; pushSave(); },
-  dex: () => { click('.start button'); key('KeyB'); },
-  dexEmpty: () => { click('.start button'); save.collection = {}; key('KeyB'); },
-  settings: () => { click('.start button'); click('.tr button:last-child'); },
+  win: () => { click('.start .btn-tomato'); outcome = 'win'; api.startRound(); finish(); },
+  winnew: () => { click('.start .btn-tomato'); outcome = 'win'; save.collection = {}; api.startRound(); q.set('doll', 'star'); finish(); },
+  winrare: () => { click('.start .btn-tomato'); outcome = 'win'; api.startRound(); q.set('doll', 'whale'); finish(); },
+  miss: () => { click('.start .btn-tomato'); outcome = 'lift'; api.startRound(); finish(); },
+  missTop: () => { click('.start .btn-tomato'); outcome = 'top'; api.startRound(); finish(); },
+  missEmpty: () => { click('.start .btn-tomato'); outcome = 'empty'; api.startRound(); finish(); },
+  missReturn: () => { click('.start .btn-tomato'); outcome = 'return'; api.startRound(); emit({ type: 'lifted', doll: 'bunny', part: '왼쪽 귀', gold: true }); emit({ type: 'dropped', doll: 'bunny', stage: 'return', gap: 0.083, gold: true }); finish(); },
+  orders: () => { click('.start .btn-tomato'); key('KeyO'); },
+  nocoin: () => { click('.start .btn-tomato'); save.coins = 0; pushSave(); },
+  dex: () => { click('.start .btn-tomato'); key('KeyB'); },
+  dexEmpty: () => { click('.start .btn-tomato'); save.collection = {}; key('KeyB'); },
+  settings: () => { click('.start .btn-tomato'); click('.tr button:last-child'); },
 };
 const s = q.get('s') ?? 'start';
 scenarios[s]?.();

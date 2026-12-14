@@ -260,3 +260,87 @@
 /* 처음 가는 기계의 모델을 받는 동안 */
 .ui .btn[data-busy] { animation: ui-busy 900ms ease-in-out infinite alternate; }
 @keyframes ui-busy { to { opacity: .45; } }
+
+/* ── 한 판 더: 결과 소식, 손님 주문, 솜, 조명 ── */
+.ui .res-pic { flex: none; position: relative; border-radius: 12px; }
+.ui .res-pic:has(> [hidden]) { display: none; }
+.ui .res-art.reveal { animation: ui-reveal 450ms linear; }
+@keyframes ui-reveal { 0%, 55% { filter: brightness(0); } 100% { filter: brightness(1); } }
+.ui .result[data-rarity="legend"] .res-art { outline: 3px solid var(--butter); }
+.ui .result[data-gold="true"] .res-art { background: var(--butter); outline: 3px solid var(--butter-deep); }
+.ui .tag.streak { background: var(--tomato); color: var(--cream); }
+.ui .res-news { display: grid; gap: 4px; margin-top: 6px; }
+.ui .res-news:empty { display: none; }
+.ui .news { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 800; animation: ui-in 240ms var(--ease) 120ms backwards; }
+.ui .news .ico { width: 18px; height: 18px; }
+.ui .news .cbar { width: 84px; flex: none; }
+.ui .news[data-kind="gold"], .ui .news[data-kind="light"] { background: var(--butter); border-radius: 8px; padding: 2px 8px; margin-left: -4px; }
+.ui .news[data-kind="order"] { background: color-mix(in srgb, var(--mint) 55%, var(--cream)); border-radius: 8px; padding: 2px 8px; margin-left: -4px; }
+.ui .gold-chip { display: none; background: var(--butter); }
+.ui[data-goldheld="true"] .gold-chip { display: inline-flex; animation: ui-in 240ms var(--ease); }
+
+.ui .cbar { height: 12px; border: 2px solid var(--ink); border-radius: 6px; background: var(--cream-deep); overflow: hidden; flex: 1; }
+.ui .cbar i { display: block; width: 100%; height: 100%; background: var(--butter); transform-origin: left; transform: scaleX(0); transition: transform 400ms var(--ease); }
+.ui .cotton { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0 0; }
+.ui button.cotton { pointer-events: auto; cursor: pointer; min-height: 40px; padding: 4px 0 0; background: none; border: 0; border-top: 2px solid var(--cream-deep); }
+.ui .cotton-n { font-size: 14px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ui .cotton-help { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+
+.ui .orders { list-style: none; margin: 0; padding: 0; }
+.ui .orders li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; min-height: 46px; padding: 4px 0; border-top: 2px solid var(--cream-deep); transition: background-color 250ms var(--ease); }
+.ui .orders li.done { background: var(--mint); box-shadow: -6px 0 0 var(--mint); }
+.ui .ord-text { font-weight: 800; font-size: 14px; line-height: 1.25; }
+.ui .ord-sub { display: grid; justify-items: end; gap: 1px; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ui .ord-pay { display: inline-flex; align-items: center; gap: 3px; }
+.ui .ord-pay .ico { width: 17px; height: 17px; }
+.ui .ord-swap { pointer-events: auto; cursor: pointer; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: none; border: 0; border-radius: 8px; }
+.ui .ord-swap .ico { width: 18px; height: 18px; }
+.ui .ord-swap[aria-disabled="true"] { opacity: .35; }
+@media (hover: hover) { .ui .ord-swap:hover { background: var(--cream-deep); } }
+.ui .ord .ord-text { font-size: 16px; }
+.ui .ord .ord-swap { width: 44px; height: 44px; }
+.ui .ord .orders li { min-height: 54px; }
+
+.ui .quest { display: none; position: absolute; left: calc(var(--sl) + var(--gap)); top: calc(var(--st) + 76px); width: 230px; padding: 8px 8px 6px 12px; background: var(--cream); border: 2px solid var(--ink); border-radius: 14px; box-shadow: 0 4px 0 var(--ink); opacity: 0; visibility: hidden; transition: opacity 150ms linear, visibility 0s 150ms; }
+.ui .quest-h { font-weight: 900; font-size: 15px; padding-bottom: 4px; }
+.ui .quest .note { font-size: 13px; min-height: 0; }
+.ui .quest:has(.note:empty) .note { display: none; }
+.ui:is([data-phase="idle"], [data-phase="aim"]) .quest { opacity: 1; visibility: visible; transition: opacity 150ms linear; }
+.ui[data-phase="aim"] .quest { opacity: .7; }
+.ui[data-phase="aim"] .quest button { pointer-events: none; }
+
+.ui .quest-chip {
+  pointer-events: auto; cursor: pointer; touch-action: manipulation; position: absolute; left: 50%; bottom: calc(var(--sb) + var(--gap) + 6px); transform: translateX(-50%);
+  width: 92px; min-height: 52px; padding: 6px 8px; display: grid; gap: 3px; background: var(--cream); border: 2px solid var(--ink); border-radius: 14px; box-shadow: 0 4px 0 var(--ink); font-weight: 900; font-size: 14px;
+  transition: opacity 150ms linear;
+}
+.ui .qc-top { display: flex; align-items: center; gap: 5px; }
+.ui .qc-top .ico { width: 18px; height: 18px; }
+.ui .quest-chip .cbar { height: 10px; }
+.ui:not([data-phase="idle"]) .quest-chip { opacity: 0; visibility: hidden; }
+.ui[data-started="false"] :is(.quest, .quest-chip, .gold-chip) { display: none !important; }
+@media (hover: hover) and (pointer: fine) and (min-width: 900px) { .ui .quest-chip { bottom: calc(var(--sb) + 64px); } }
+@media (min-width: 1000px) and (min-height: 521px) {
+  .ui .quest { display: block; }
+  .ui .quest-chip { display: none; }
+  .ui .nocoin { left: calc(var(--sl) + var(--gap)); bottom: calc(var(--joy) + 48px); width: 230px; }
+}
+/* 코인 없음 판은 주문 칩 위로 올린다 */
+@media (min-width: 561px) and (max-width: 999px), (min-width: 561px) and (max-height: 520px) { .ui .nocoin { bottom: calc(var(--sb) + var(--gap) + 76px); } }
+@media (max-width: 374px) { .ui .quest-chip { bottom: calc(var(--sb) + var(--gap) + var(--joy) + 24px); } .ui .nocoin { bottom: calc(var(--sb) + var(--gap) + var(--joy) + 92px); } }
+
+.ui .cell.gold { border-color: var(--butter-deep); box-shadow: inset 0 0 0 3px var(--butter); }
+.ui .cell.gold > .ico { position: absolute; left: 2px; top: 2px; width: 20px; height: 20px; }
+.ui .lights-t { margin: 14px 0 6px; font-size: 16px; font-weight: 900; }
+.ui .lights { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.ui .light { position: relative; display: grid; place-items: center; min-height: 44px; padding: 0; cursor: pointer; background: none; border: 2px solid transparent; border-radius: 12px; }
+.ui .light[aria-pressed="true"] { border-color: var(--ink); background: var(--cream-deep); }
+.ui .light-dot { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--ink); background: var(--steel); }
+.ui .light span { position: absolute; font-size: 13px; font-weight: 900; }
+.ui .news[data-kind="cotton"] span { white-space: nowrap; }
+.ui .news[data-kind="cotton"] .cbar { flex: 0 1 84px; min-width: 40px; }
+@media (max-width: 560px) { .ui .lights { gap: 2px; } .ui .light-dot { width: 28px; height: 28px; } .ui .dex .dlg-sub { font-size: 14px; } }
+/* 결과 카드가 위쪽 단추를 가리지 않게: 중간 폭과 가로로 든 휴대폰은 그림 단추만 */
+@media (max-width: 999px) { .ui .btn-icon .lbl { display: none; } .ui .btn-icon { padding: 0; width: 48px; } }
+@media (max-width: 860px) and (min-height: 461px) { .ui .status { top: calc(var(--st) + var(--gap) + 60px); } }
+@media (max-height: 460px) { .ui .status { top: calc(var(--st) + var(--gap)); } }

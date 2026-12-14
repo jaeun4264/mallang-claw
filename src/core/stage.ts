@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MACHINE } from '../config/balance.ts';
-import type { MachineKind } from '../config/balance.ts';
+import type { LightTheme, MachineKind } from '../config/balance.ts';
 import { TICK } from '../claw/sim.ts';
 import type { ClawSim, Doll } from '../claw/sim.ts';
 import { ClawView } from '../models/clawModel.ts';
 import { DollView } from '../models/dollMesh.ts';
 import type { DollAsset } from '../models/dollMesh.ts';
 import { MachineView } from '../models/machine.ts';
+import { Confetti } from '../models/confetti.ts';
 import type { ViewMode } from './types.ts';
 
 interface Track { body: { translation(): THREE.Vector3Like; rotation(): THREE.QuaternionLike }; p0: THREE.Vector3; p1: THREE.Vector3; q0: THREE.Quaternion; q1: THREE.Quaternion }
@@ -20,12 +21,13 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(32, 1, 0.1, 12);
   readonly machine = new MachineView();
   readonly claw = new ClawView();
+  readonly confetti = new Confetti();
   mode: ViewMode = 'front';
   /** 카메라 좌우 각도 (조이스틱 방향을 화면 기준으로 돌릴 때 쓴다) */
   yaw = 0;
   private yawT = 0; private pitch = 0.2; private pitchT = 0.2; private dist = 3; private look = new THREE.Vector3(0, 0.45, 0);
   private drag = { x: 0, y: 0 };
-  private views = new Map<number, { doll: Doll; view: DollView; tracks: Track[] }>();
+  private views = new Map<number, { doll: Doll; view: DollView; tracks: Track[]; flash: boolean }>();
   private clawTracks: Track[] = [];
   private rail = { x0: 0, x1: 0, z0: 0, z1: 0, c0: 0, c1: 0 };
   private dot: THREE.Mesh;
@@ -48,7 +50,7 @@ export class Stage {
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.camera.near = 0.1; key.shadow.camera.far = 2.2; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.004; key.shadow.radius = 4;
     const fill = new THREE.PointLight('#FFE3C0', 0.8, 3, 1.5); fill.position.set(-0.2, 0.95, 0.75);
     const street = new THREE.DirectionalLight('#8fb4e0', 0.55); street.position.set(-2, 2, 3);
-    this.scene.add(key, key.target, fill, street, this.machine.group, this.claw.group);
+    this.scene.add(key, key.target, fill, street, this.machine.group, this.claw.group, this.confetti.mesh);
     // 조준점: 흔들리는 집게 머리가 지금 가리키는 자리
     this.dot = new THREE.Mesh(new THREE.RingGeometry(0.009, 0.0135, 28), new THREE.MeshBasicMaterial({ color: '#ff2f2f', transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
     this.dot.add(new THREE.Mesh(new THREE.CircleGeometry(0.0035, 16), this.dot.material));
@@ -86,9 +88,9 @@ export class Stage {
     const live = new Set(sim.dolls.map((d) => d.uid));
     for (const uid of [...this.views.keys()]) if (!live.has(uid)) this.drop(uid);
     for (const d of sim.dolls) if (!this.views.has(d.uid)) {
-      const view = new DollView(this.assets[sim.kind]!.get(d.spec.id)!);
+      const view = new DollView(this.assets[sim.kind]!.get(d.spec.id)!, d.gold);
       this.scene.add(view.group);
-      this.views.set(d.uid, { doll: d, view, tracks: d.bodies.map((b) => this.track(b)) });
+      this.views.set(d.uid, { doll: d, view, tracks: d.bodies.map((b) => this.track(b)), flash: false });
     }
     const go = (t: Track) => { t.p0.copy(t.p1); t.q0.copy(t.q1); t.p1.copy(t.body.translation()); const q = t.body.rotation(); t.q1.set(q.x, q.y, q.z, q.w); };
     this.clawTracks.forEach(go);
@@ -96,6 +98,13 @@ export class Stage {
     const r = this.rail; r.x0 = r.x1; r.z0 = r.z1; r.c0 = r.c1; r.x1 = sim.carriage.x; r.z1 = sim.carriage.z; r.c1 = sim.cable;
   }
 
+  /** 방금 금색이 된 인형을 다시 그린다. flash면 번쩍인다 */
+  regild(d: Doll, flash: boolean) {
+    const v = this.views.get(d.uid); if (!v) return;
+    this.scene.remove(v.view.group); v.view.dispose();
+    v.view = new DollView(v.view.asset, d.gold); v.flash = flash; this.scene.add(v.view.group);
+  }
+  setLight(l: LightTheme) { this.machine.setLight(l.bulbs); (this.dot.material as THREE.MeshBasicMaterial).color.set(l.laser); }
   bump(a: number) { this.shake = Math.max(this.shake, a); }
 
   render(alpha: number, t: number, dt: number, sim: ClawSim, input: { x: number; z: number }, pressed: boolean, reduced: boolean, laser: boolean) {
@@ -104,7 +113,8 @@ export class Stage {
     f.forEach((k, i) => { this.claw.fingers[i].position.lerpVectors(k.p0, k.p1, alpha); this.claw.fingers[i].quaternion.slerpQuaternions(k.q0, k.q1, alpha); });
     const r = this.rail, m = THREE.MathUtils.lerp;
     this.claw.update(m(r.x0, r.x1, alpha), m(r.z0, r.z1, alpha), m(r.c0, r.c1, alpha));
-    for (const v of this.views.values()) v.tracks.forEach((k, i) => v.view.setBone(i, P.lerpVectors(k.p0, k.p1, alpha), Q.slerpQuaternions(k.q0, k.q1, alpha)));
+    for (const v of this.views.values()) { v.tracks.forEach((k, i) => v.view.setBone(i, P.lerpVectors(k.p0, k.p1, alpha), Q.slerpQuaternions(k.q0, k.q1, alpha))); v.view.shine(t, reduced, v.flash); }
+    this.confetti.update(dt);
     this.dot.visible = laser && (sim.phase === 'aim' || (sim.phase === 'lower' && sim.cable < 0.5));
     if (this.dot.visible) {
       const hp = this.claw.head.position, hit = sim.castDown(hp.x, hp.y - 0.22 * sim.cfg.clawScale, hp.z);

@@ -8,7 +8,7 @@ const ev = {
   coin: { type:'phase', phase:'aim', prev:'idle' }, close: { type:'phase', phase:'close', prev:'lower' },
   release: { type:'phase', phase:'release', prev:'return' }, touch: { type:'touch', strength:1 },
   slip: { type:'slip', speed:3 }, topBump: { type:'topBump' }, dropped: { type:'dropped', doll:'a', stage:'lift' },
-  thud: { type:'thud', strength:1 }, won: { type:'won', doll:'a' }, fail: { type:'roundEnd', won:[], miss:'lift', part:null },
+  thud: { type:'thud', strength:1 }, won: { type:'cheer', level:1 }, won2: { type:'cheer', level:2 }, won3: { type:'cheer', level:3 }, gold: { type:'progress', turned:['a'] }, fail: { type:'roundEnd', won:[], miss:'lift', part:null },
 };
 const uis = ['tap','coin','open','close'];
 const SR = 44100;
@@ -29,6 +29,7 @@ window.measureAll = async () => {
   r.push(await measure('winch-down', a => { a.frame({moving:0,winch:-1,swing:0}); }, 1.5));
   r.push(await measure('winch-up', a => { a.frame({moving:0,winch:1,swing:0}); }, 1.5));
   r.push(await measure('creak', a => { a.frame({moving:0,winch:0,swing:1}); }, 1.5));
+  r.push(await measure('heart', a => { a.frame({moving:0,winch:0,swing:0,beat:.36}); }, 1.5));
   r.push(await measure('everything', a => { a.frame({moving:1,winch:1,swing:1}); for (const k in ev) a.handle(ev[k]); }, 2));
   r.push(await measure('music', () => {}, 30));
   // 안전성: unlock 전 호출, 중복 unlock

@@ -217,17 +217,21 @@ export class MachineView {
     sky.position.y = 0.9; this.group.add(sky);
   }
 
+  private bulbColors = ['#FFF4E0', '#F9C846'];
+  /** 인형을 옮긴 비율만큼 왼쪽부터 켠다. null이면 평소처럼 일렁인다 */
+  fill: number | null = null;
+  setLight(colors: string[]) { this.bulbColors = colors; this.setBulbs(0); }
   private setBulbs(t: number) {
     const c = new THREE.Color();
     for (let i = 0; i < this.bulbs.count; i++) {
-      const k = this.party > 0 ? (Math.floor(t * 12 + i) % 3 === 0 ? 1 : 0.3) : 0.62 + 0.38 * Math.sin(t * 1.6 + i * 0.8);
-      this.bulbs.setColorAt(i, c.set(i % 2 ? '#F9C846' : '#FFF4E0').multiplyScalar(0.45 + k * 0.75));
+      const k = this.fill !== null ? (Math.floor(i / 2) / 15 <= this.fill ? 1.15 : -0.25) : this.party > 0 ? (Math.floor(t * 12 + i) % 3 === 0 ? 1 : 0.3) : 0.62 + 0.38 * Math.sin(t * 1.6 + i * 0.8);
+      this.bulbs.setColorAt(i, c.set(this.bulbColors[(i + Math.floor(i / 2)) % this.bulbColors.length]).multiplyScalar(0.45 + k * 0.75));
     }
     this.bulbs.instanceColor!.needsUpdate = true;
   }
   /** 위에서 내려다볼 때는 지붕을 걷어 안이 보이게 한다 */
   setRoof(on: boolean) { this.roof.visible = on; }
-  celebrate() { this.party = 2.4; this.doorV = -6; }
+  celebrate(seconds: number) { this.party = seconds; this.doorV = -6; }
   update(t: number, dt: number, input: { x: number; z: number }, pressed: boolean, reduced: boolean) {
     this.party = Math.max(0, this.party - dt);
     if (!reduced) this.setBulbs(t);

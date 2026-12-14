@@ -1,10 +1,12 @@
 // WebAudio 합성 소리. 음원 파일 없음. 게임 로직은 건드리지 않고 이벤트만 듣는다.
-import type { GameEvent } from '../core/types';
+import { TENSION } from '../config/balance.ts';
+import type { GameEvent } from '../core/types.ts';
 
 export interface AudioOut {
   unlock(): void;
   handle(e: GameEvent): void;
-  frame(m: { moving: number; winch: number; swing: number }): void;
+  /** beat: 인형을 들고 있을 때 심장 소리 간격(초). 아니면 null */
+  frame(m: { moving: number; winch: number; swing: number; beat?: number | null }): void;
   setVolume(sound: number, music: number): void;
   ui(kind: 'tap' | 'coin' | 'open' | 'close'): void;
 }
@@ -38,6 +40,8 @@ export function createAudio(opts: AudioOptions = {}): AudioOut {
   // 배경음
   let musicTimer: ReturnType<typeof setInterval> | null = null;
   let nextBar = 0, barIdx = 0;
+  // 두근거림
+  let nextBeat = 0, ducked = false;
 
   const now = () => ctx!.currentTime;
   const sfxLevel = () => sound * sound;
@@ -164,9 +168,28 @@ export function createAudio(opts: AudioOptions = {}): AudioOut {
         noise(o, t, 0.12, 0.12 + 0.2 * s, 'lowpass', 500, 0.7, 150, 0.003),
       ]);
     },
-    won() {
+    heart() {
+      const t = now();
+      voice(t, 0.3, (o) => [tone(o, t, 62, 0.09, 0.16, 'sine', undefined, 0.01), tone(o, t + 0.13, 52, 0.11, 0.13, 'sine', undefined, 0.01),
+        // 노트북 스피커는 60Hz를 거의 못 낸다. 같은 박자에 작은 배음을 얹는다
+        tone(o, t, 124, 0.07, 0.05, 'triangle', 90, 0.008), tone(o, t + 0.13, 104, 0.08, 0.04, 'triangle', 80, 0.008)]);
+    },
+    /** 인형이 금색으로 변함 */
+    gold() {
+      const t = now();
+      voice(t, 1.2, (o) => [84, 91, 96].flatMap((m, i) => [tone(o, t + i * 0.1, mtof(m), 0.8, 0.11, 'sine'), tone(o, t + i * 0.1, mtof(m) * 2.76, 0.3, 0.03, 'sine')]));
+    },
+    jackpot() {
+      const t = now(), up = [72, 76, 79, 84, 88, 91, 96, 100], end = t + up.length * 0.08;
+      voice(t, 2.4, (o) => [
+        ...up.map((m, i) => tone(o, t + i * 0.08, mtof(m), 0.35, 0.15, 'triangle')),
+        ...[84, 88, 91].map((m) => tone(o, end, mtof(m), 1.4, 0.1, 'triangle')), tone(o, end, mtof(60), 1.4, 0.12, 'sine'),
+        ...Array.from({ length: 6 }, (_, i) => tone(o, end + 0.1 + i * 0.13, rnd(2000, 4000), 0.25, 0.035, 'sine')),
+      ]);
+    },
+    won(level: 1 | 2) {
       const t = now(), notes = [72, 76, 79, 84, 88];
-      voice(t, 1.6, (o) => {
+      voice(t, 1.8, (o) => {
         const arr: AudioScheduledSourceNode[] = [];
         notes.forEach((m, i) => {
           const tt = t + i * 0.09, last = i === notes.length - 1;
@@ -174,6 +197,7 @@ export function createAudio(opts: AudioOptions = {}): AudioOut {
           arr.push(tone(o, tt, mtof(m) * 2, last ? 0.9 : 0.25, 0.05, 'sine'));
         });
         arr.push(tone(o, t + 0.36, mtof(67), 1.0, 0.1, 'sine'));
+        if (level === 2) [91, 96].forEach((m, i) => arr.push(tone(o, t + 0.48 + i * 0.12, mtof(m), 0.8, 0.13, 'triangle')));
         return arr;
       });
     },
@@ -335,7 +359,8 @@ export function createAudio(opts: AudioOptions = {}): AudioOut {
           case 'topBump': sounds.topBump(); break;
           case 'dropped': sounds.dropped(); break;
           case 'thud': sounds.thud(e.strength); break;
-          case 'won': sounds.won(); break;
+          case 'cheer': if (e.level === 3) sounds.jackpot(); else sounds.won(e.level); break;
+          case 'progress': if (e.turned.length) sounds.gold(); break;
           case 'roundEnd': if (e.won.length === 0) sounds.fail(); break;
         }
       } catch { /* 소리 실패가 게임을 막지 않는다 */ }
@@ -353,13 +378,19 @@ export function createAudio(opts: AudioOptions = {}): AudioOut {
       winchOsc.frequency.setTargetAtTime(w >= 0 ? 170 + aw * 150 : 95 + aw * 40, t, 0.08);
       const sw = clamp(Math.abs(m.swing), 0, 1);
       creakG.gain.setTargetAtTime(sw * sw * 0.05, t, 0.1);
+      const beat = sound > 0 ? (m.beat ?? null) : null;
+      if ((beat !== null) !== ducked) {
+        ducked = beat !== null; nextBeat = t;
+        music.gain.setTargetAtTime(musLevel() * (ducked ? TENSION.musicDuck : 1), t, ducked ? TENSION.duckSeconds / 3 : 0.2);
+      }
+      if (beat !== null && t >= nextBeat) { sounds.heart(); nextBeat = t + beat; }
     },
     setVolume(s, m) {
       sound = clamp(s, 0, 1); musicVol = clamp(m, 0, 1);
       if (ctx) {
         const t = now();
         sfx.gain.setTargetAtTime(sfxLevel(), t, 0.03);
-        music.gain.setTargetAtTime(musLevel(), t, 0.05);
+        music.gain.setTargetAtTime(musLevel() * (ducked ? TENSION.musicDuck : 1), t, 0.05);
       }
     },
     ui(kind) {

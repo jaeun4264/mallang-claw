@@ -4,7 +4,7 @@
 //  - 인형은 부위마다 따로 움직이는 래그돌이다. 잡힌 부위를 축으로 나머지가 매달린다.
 // 성공 확률을 미리 뽑거나 인형을 집게에 붙이는 코드는 없다.
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CLAW, DOLL_PHYSICS, MACHINE, MACHINES, RARITY_WEIGHT, TIMING } from '../config/balance.ts';
+import { CLAW, DOLL_PHYSICS, GOLD, MACHINE, MACHINES, RARITY_WEIGHT, TIMING } from '../config/balance.ts';
 import type { DollSpec, MachineConfig, MachineKind } from '../config/balance.ts';
 import { makeRng } from '../core/rng.ts';
 import type { Rng } from '../core/rng.ts';
@@ -21,7 +21,7 @@ export const initPhysics = () => (ready ??= RAPIER.init());
 
 type Body = RAPIER.RigidBody;
 export interface Pose { p: [number, number, number]; q: [number, number, number, number] }
-export interface Doll { uid: number; spec: DollSpec; bodies: Body[]; state: 'in' | 'won' | 'gone'; wonAt: number; rest: boolean }
+export interface Doll { uid: number; spec: DollSpec; bodies: Body[]; state: 'in' | 'won' | 'gone'; wonAt: number; rest: boolean; /** 금색. 물리는 똑같고 보이는 것과 기록만 다르다 */ gold: boolean }
 interface RawMotors { jointConfigureMotorModel(h: number, axis: number, model: number): void; jointConfigureMotorPosition(h: number, axis: number, pos: number, k: number, c: number): void }
 interface Vec { x: number; y: number; z: number }
 
@@ -227,7 +227,7 @@ export class ClawSim {
     const yaw = (this.rng() - 0.5) * Math.PI * (spec.box ? 0.8 : 1.7), tilt = -0.2 - this.rng() * 1.1;
     const qy = qAxisY(yaw), qx = { x: Math.sin(tilt / 2), y: 0, z: 0, w: Math.cos(tilt / 2) };
     const q = rot ?? { x: qy.w * qx.x, y: qy.y * qx.w, z: -qy.y * qx.x, w: qy.w * qx.w };
-    const doll: Doll = { uid: this.nextUid++, spec, bodies: [], state: 'in', wonAt: 0, rest: false };
+    const doll: Doll = { uid: this.nextUid++, spec, bodies: [], state: 'in', wonAt: 0, rest: false, gold: false };
     const index = new Map<string, number>();
     spec.parts.forEach((p, pi) => {
       index.set(p.id, pi);
@@ -319,6 +319,26 @@ export class ClawSim {
   carrying() { return this.lifted ? this.held : null; }
   /** 집게 힘 0~1 (화면 게이지) */
   gripLevel() { return this.fingerTarget === CLAW.openAngle ? 0 : this.torque / this.grip.close; }
+  private returnDist = 0;
+  /** 배출구까지 옮긴 비율 0~1. 아직 올라가는 중이면 0 */
+  carriedRatio() {
+    if (this.phase === 'settle') return 1;
+    if (this.phase !== 'return') return 0;
+    const h = this.home();
+    return this.returnDist < 0.03 ? 1 : Math.max(0, Math.min(1, 1 - Math.hypot(this.carriage.x - h.x, this.carriage.z - h.z) / this.returnDist));
+  }
+  /** 더미 위쪽 인형 하나를 금색으로 바꾼다. 난수를 쓰지 않아 다음 판의 물리가 달라지지 않는다 */
+  gild(have: Record<string, number>): Doll | null {
+    const c = this.cfg.chute, mx = MACHINE.halfW - this.cfg.wallMargin, mz = MACHINE.halfD - this.cfg.wallMargin;
+    const all = this.dolls.filter((d) => d.state === 'in' && !d.gold).map((d) => ({ d, t: d.bodies[0].translation() }));
+    const out = all.filter(({ t }) => !(t.x < c.maxX && t.z > c.minZ)), low = out.filter(({ t }) => t.y < GOLD.maxY), near = low.filter(({ t }) => Math.abs(t.x) <= mx && Math.abs(t.z) <= mz);
+    const pool = [near, low, out, all].find((l) => l.length);
+    if (!pool) return null;
+    const score = ({ d, t }: (typeof all)[number]) => t.y + (have[d.spec.id] ? 0 : GOLD.newBonus);
+    const best = pool.reduce((a, b) => (score(b) > score(a) ? b : a)).d;
+    best.gold = true;
+    return best;
+  }
   drain(): GameEvent[] { const e = this.events; this.events = []; return e; }
 
   private emit(e: GameEvent) { this.events.push(e); }
@@ -467,7 +487,7 @@ export class ClawSim {
       case 'top': {
         const t = Math.min(1, this.phaseTime / TIMING.topPause);
         this.setGrip(CLAW.closedAngle, this.grip.lift + (this.grip.carry - this.grip.lift) * t);
-        if (t >= 1) this.setPhase('return');
+        if (t >= 1) { const h = this.home(); this.returnDist = Math.hypot(c.x - h.x, c.z - h.z); this.setPhase('return'); }
         break;
       }
       case 'return': { const h = this.home(); if (this.moveToward(h.x, h.z, CLAW.returnSpeed)) this.setPhase('settle'); break; }
@@ -547,7 +567,7 @@ export class ClawSim {
           this.lifted = true;
           this.missStage = 'lift';
           this.lastHeldPart = this.held.spec.parts[this.heldPart].label;
-          this.emit({ type: 'lifted', doll: this.held.spec.id, part: this.lastHeldPart });
+          this.emit({ type: 'lifted', doll: this.held.spec.id, part: this.lastHeldPart, gold: this.held.gold });
         }
       } else if (this.held) {
         const parts = c.get(this.held);
@@ -557,7 +577,8 @@ export class ClawSim {
         } else if ((this.lostFor += TICK) > 0.12) {
           const stage: MissStage = this.phase === 'lift' ? 'lift' : this.phase === 'top' ? 'top' : 'return';
           this.missStage = stage;
-          this.emit({ type: 'dropped', doll: this.held.spec.id, stage });
+          const p = this.held.bodies[0].translation(), c = this.cfg.chute;
+          this.emit({ type: 'dropped', doll: this.held.spec.id, stage, gold: this.held.gold, gap: Math.hypot(Math.max(0, p.x - c.maxX), Math.max(0, c.minZ - p.z)) });
           this.falling = { doll: this.held, vy: 0 };
           this.held = null;
           this.lifted = false;
@@ -582,7 +603,7 @@ export class ClawSim {
         d.state = 'won';
         d.wonAt = this.time;
         this.roundWon.push(d.spec.id);
-        this.emit({ type: 'won', doll: d.spec.id });
+        this.emit({ type: 'won', doll: d.spec.id, gold: d.gold });
       }
     }
   }
@@ -607,9 +628,9 @@ export class ClawSim {
       const bad = !Number.isFinite(t.x + t.y + t.z) || Math.abs(t.x) > W + 0.02 || Math.abs(t.z) > D + 0.02 || t.y > H || t.y < -0.02;
       const inChute = t.x < c.maxX - 0.02 && t.z > c.minZ + 0.02 && t.y < this.cfg.chuteWallH;
       if (bad || (inChute && this.phase === 'idle')) {
-        const spec = d.spec;
+        const { spec, gold } = d;
         this.removeDoll(d);
-        this.addDoll(spec, (this.rng() - 0.4) * 0.5, 0.55, -0.1 - this.rng() * 0.15);
+        this.addDoll(spec, (this.rng() - 0.4) * 0.5, 0.55, -0.1 - this.rng() * 0.15).gold = gold;
       }
     }
   }

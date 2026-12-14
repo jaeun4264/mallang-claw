@@ -1,9 +1,10 @@
 import { ClawSim, initPhysics, TICK } from './claw/sim.ts';
-import { CLAW } from './config/balance.ts';
+import { CHEER, CLAW, COLLECTIBLES, TENSION } from './config/balance.ts';
 import type { MachineKind } from './config/balance.ts';
 import { Stage } from './core/stage.ts';
 import { Store } from './core/store.ts';
-import type { GameApi, GameEvent } from './core/types.ts';
+import { activeLight } from './core/progress.ts';
+import type { GameApi, GameEvent, RoundFacts } from './core/types.ts';
 import { loadBigAssets, loadDollAssets } from './models/dollMesh.ts';
 import type { DollAsset } from './models/dollMesh.ts';
 import { loadBoxAssets } from './models/boxMesh.ts';
@@ -30,7 +31,9 @@ async function boot() {
   await need(store.settings.machine);
   // 기계마다 물리 세계가 따로 있다. 처음 갈 때 채우고, 떠나도 더미는 그대로 둔다
   const sims = new Map<MachineKind, ClawSim>();
-  const simOf = (k: MachineKind) => { let s = sims.get(k); if (!s) { s = new ClawSim(newSeed(), k); s.fill(); sims.set(k, s); } return s; };
+  /** 저장된 수만큼 금색을 입힌다. 더미는 저장하지 않으므로 종류는 다시 고른다 */
+  const gild = (s: ClawSim) => { for (let i = store.data.progress.golden[s.kind]; i > 0; i--) s.gild(store.data.progress.gold); };
+  const simOf = (k: MachineKind) => { let s = sims.get(k); if (!s) { s = new ClawSim(newSeed(), k); s.fill(); gild(s); sims.set(k, s); } return s; };
   let sim = simOf(store.settings.machine);
   bar.style.transform = 'scaleX(1)';
 
@@ -39,7 +42,12 @@ async function boot() {
   const subs = new Set<(e: GameEvent) => void>(), thumbs = new Map<string, string>();
   const input = { x: 0, z: 0 };
   let pressedUntil = 0, wanted = 0;
-  const applySettings = () => audio.setVolume(store.settings.sound, store.settings.music);
+  let light = '';
+  const applySettings = () => {
+    audio.setVolume(store.settings.sound, store.settings.music);
+    const l = activeLight(store.settings.light, store.data);
+    if (l.id !== light) { light = l.id; stage.setLight(l); }
+  };
   applySettings();
 
   const api: GameApi = {
@@ -65,6 +73,7 @@ async function boot() {
     },
     reshuffle() { if (sim.phase !== 'idle') return false; rebuild(newSeed()); return true; },
     claimBonus: () => store.claimBonus(),
+    skipOrder: (i) => store.skipOrder(i),
     save: () => store.data,
     onSave: (cb) => store.on(cb),
     settings: () => ({ ...store.settings }),
@@ -72,7 +81,7 @@ async function boot() {
     live: () => ({ phase: sim.phase, timeLeft: sim.timeLeft, grip: sim.gripLevel(), held: sim.carrying()?.spec.name ?? null }),
     thumbnail(id, boxed = false) { const k = id + boxed; let t = thumbs.get(k); if (!t) thumbs.set(k, (t = stage.thumbnail(id, boxed))); return t; },
   };
-  function rebuild(seed: number) { const k = sim.kind; sim.dispose(); sim = new ClawSim(seed, k); sim.fill(); sims.set(k, sim); stage.attach(sim); }
+  function rebuild(seed: number) { const k = sim.kind; sim.dispose(); sim = new ClawSim(seed, k); sim.fill(); gild(sim); sims.set(k, sim); stage.attach(sim); }
 
   const root = document.querySelector<HTMLElement>('#ui')!;
   root.addEventListener('ui-sound', (e) => audio.ui((e as CustomEvent).detail));
@@ -81,15 +90,34 @@ async function boot() {
   mountUI(root, api);
 
   const buzz = (p: number | number[]) => { if (store.settings.haptics) navigator.vibrate?.(p); };
+  // 이번 판에서 일어난 일. 판이 끝나면 솜과 주문을 여기서 센다
+  let facts: Pick<RoundFacts, 'lifts' | 'carried'> = { lifts: [], carried: false }, cheered = 0, wins = 0;
+  const emit = (e: GameEvent) => { audio.handle(e); for (const s of subs) s(e); };
+  function cheer(id: string, gold: boolean) {
+    const rarity = COLLECTIBLES.find((d) => d.id === id)!.rarity, level = gold || rarity === 'legend' || wins > 1 ? 3 : rarity === 'rare' || !store.data.collection[id] ? 2 : 1;
+    if (level <= cheered) return;
+    cheered = level;
+    const c = CHEER[level], h = sim.home();
+    stage.machine.celebrate(c.seconds); stage.bump(c.shake);
+    if (!store.settings.reducedMotion) stage.confetti.burst(h.x, 0.25, h.z, c.confetti, c.seconds, activeLight(store.settings.light, store.data).bulbs);
+    emit({ type: 'cheer', level });
+  }
   function dispatch(e: GameEvent) {
-    if (e.type === 'won') store.win(e.doll);
-    if (e.type === 'roundEnd') store.finish(e.won.length > 0);
+    if (e.type === 'phase' && e.phase === 'aim') { facts = { lifts: [], carried: false }; cheered = wins = 0; stage.confetti.fade(); }
+    if (e.type === 'phase' && e.phase === 'return') facts.carried = sim.carrying() !== null;
+    if (e.type === 'lifted') facts.lifts.push({ doll: e.doll, part: e.part });
+    if (e.type === 'won') { wins++; cheer(e.doll, !!e.gold); store.win(e.doll, e.gold, sim.kind); }
+    const end = e.type === 'roundEnd' ? store.finish({ machine: sim.kind, won: e.won, miss: e.miss, ...facts }) : null;
     if (e.type === 'topBump') { stage.bump(0.012); buzz(18); }
     if (e.type === 'touch') { stage.bump(0.004); buzz(10); }
     if (e.type === 'thud') stage.bump(0.006 * e.strength);
-    if (e.type === 'won') { stage.machine.celebrate(); buzz([30, 40, 60]); }
-    audio.handle(e);
-    for (const s of subs) s(e);
+    if (e.type === 'won') buzz([30, 40, 60]);
+    emit(e);
+    if (end) {
+      const turned: string[] = [];
+      for (let i = 0; i < end.report.turns; i++) { const d = sim.gild(store.data.progress.gold); if (d) { turned.push(d.spec.id); stage.regild(d, true); } }
+      emit({ type: 'progress', ...end, turned });
+    }
   }
   function tick() {
     // 입력은 화면 기준이므로 카메라 각도만큼 돌린다
@@ -114,7 +142,10 @@ async function boot() {
     }
     const cs = sim.carriage, v = sim.head.linvel(), moving = Math.hypot(cs.vx, cs.vz) / CLAW.moveSpeed;
     const winch = sim.phase === 'lower' ? -1 : sim.phase === 'lift' ? 1 : 0;
-    audio.frame({ moving: Math.min(1, moving), winch, swing: Math.min(1, Math.hypot(v.x - cs.vx, v.z - cs.vz) / 0.4) });
+    const held = sim.carrying(), ratio = sim.carriedRatio(), tense = held && sim.phase !== 'release' && sim.phase !== 'judge' && sim.phase !== 'idle';
+    const beat = !tense ? null : sim.phase === 'lift' || sim.phase === 'top' ? TENSION.liftBeat : TENSION.carryBeatFar + (TENSION.carryBeatNear - TENSION.carryBeatFar) * ratio;
+    stage.machine.fill = tense ? ratio : null;
+    audio.frame({ beat, moving: Math.min(1, moving), winch, swing: Math.min(1, Math.hypot(v.x - cs.vx, v.z - cs.vz) / 0.4) });
     stage.render(manual ? 1 : acc / TICK, now / 1000, Math.min(dt, 0.05), sim, sim.phase === 'aim' ? sim.input : { x: 0, z: 0 }, now < pressedUntil, store.settings.reducedMotion, store.settings.laser);
   }
   requestAnimationFrame(frame);
@@ -128,6 +159,8 @@ async function boot() {
       play: () => { manual = false; acc = 0; },
       setSeed: (n: number) => rebuild(n),
       dolls: () => sim.dolls.map((d) => ({ uid: d.uid, id: d.spec.id, parts: d.spec.parts.map((p, i) => ({ id: p.id, pos: d.bodies[i].translation() })) })),
+      /** 물리 세계 (검사용) */
+      sim: () => sim,
       /** 집게를 부위 바로 위로 옮긴다 (검사용 순간이동, 흔들림 없음) */
       aimAt: (uid: number, part: string, dx = 0, dz = 0) => { const d = sim.dolls.find((x) => x.uid === uid)!, t = d.bodies[d.spec.parts.findIndex((p) => p.id === part)].worldCom(); sim.teleport(t.x + dx, t.z + dz); },
       stats: () => ({ fps: Math.round(fps), calls: stage.renderer.info.render.calls, triangles: stage.renderer.info.render.triangles, dolls: sim.dolls.length, cam: stage.camera.position.toArray().map((v) => +v.toFixed(2)), yaw: stage.yaw }),
